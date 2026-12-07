@@ -391,13 +391,40 @@ const DIR_PREFIX = 'longshot-pub-v1-';
 const DIR_SLOTS = 30;
 const DIR_CHANNEL = 'longshot-directory-v1';
 
-/** Host side: advertise a lobby. `getInfo()` is called for every visitor. */
-export async function publishLobby(getInfo) {
-  if (transportKind() === 'local') {
-    const ch = new BroadcastChannel(DIR_CHANNEL);
-    ch.onmessage = ({ data }) => { if (data?.q) ch.postMessage({ a: data.q, info: getInfo() }); };
-    return { close: () => ch.close() };
-  }
+// Firestore directory (fast, works on every network). Loaded lazily.
+const directory = () => import('./cloud.js').then((m) => (m.lobbyDirectory.enabled ? m.lobbyDirectory : null)).catch(() => null);
+const HEARTBEAT = 20000; // refresh the Firestore card at least this often
+// Test hook: ?net=local&dir=fs lists parties through the directory only.
+const dirOnly = () => /[?&]dir=fs\b/.test(location.search);
+
+/** Firestore half of publishing: writes the card on changes (debounced) and on a heartbeat. */
+async function publishToDirectory(getInfo) {
+  const dir = await directory();
+  if (!dir) throw new Error('no directory');
+  const code = getInfo().code;
+  let closed = false;
+  let last = '';
+  let lastAt = 0;
+  let pending = null;
+  const write = async (force) => {
+    if (closed) return;
+    const info = getInfo();
+    const json = JSON.stringify(info);
+    if (!force && json === last && Date.now() - lastAt < HEARTBEAT - 1000) return;
+    last = json;
+    lastAt = Date.now();
+    await dir.put(code, info);
+  };
+  await write(true); // throws if the rules don't allow it -> caller falls back
+  const beat = setInterval(() => write(false).catch(() => {}), HEARTBEAT);
+  return {
+    refresh() { if (closed || pending) return; pending = setTimeout(() => { pending = null; write(false).catch(() => {}); }, 1200); },
+    close() { closed = true; clearInterval(beat); clearTimeout(pending); dir.del(code).catch(() => {}); },
+  };
+}
+
+/** PeerJS half of publishing: claim a well-known listing id and answer visitors. */
+async function publishToSlots(getInfo) {
   const Peer = await loadPeer();
   let peer = null;
   let closed = false;
@@ -416,14 +443,34 @@ export async function publishLobby(getInfo) {
       if (e?.type !== 'unavailable-id') throw fail(e); // broker trouble: give up quietly
     }
   }
-  if (!peer) throw new Error('The public party list is full right now — your party is still joinable by code.');
+  if (!peer) throw new Error('slots full');
   peer.on('connection', (conn) => {
-    conn.on('open', () => { safeSend(conn, { t: 'lobbyinfo', info: getInfo() }); setTimeout(() => conn.close(), 1500); });
+    conn.on('open', () => { safeSend(conn, { t: 'lobbyinfo', info: getInfo() }); setTimeout(() => conn.close(), 2500); });
     conn.on('error', () => {});
   });
   peer.on('disconnected', () => { if (!closed) reviveBroker(peer); });
   peer.on('error', () => {});
   return { close: () => { closed = true; peer.destroy(); } };
+}
+
+/**
+ * Host side: advertise a lobby. `getInfo()` is called whenever a card is written
+ * or a visitor asks; call `refresh()` after anything changes. Succeeds if either
+ * the Firestore directory or the PeerJS listing slots accepted it.
+ */
+export async function publishLobby(getInfo) {
+  if (transportKind() === 'local') {
+    const ch = new BroadcastChannel(DIR_CHANNEL);
+    if (!dirOnly()) ch.onmessage = ({ data }) => { if (data?.q) ch.postMessage({ a: data.q, info: getInfo() }); };
+    const fs = await publishToDirectory(getInfo).catch(() => null);
+    return { refresh: () => fs?.refresh(), close: () => { ch.close(); fs?.close(); } };
+  }
+  const [fs, slots] = await Promise.all([
+    publishToDirectory(getInfo).catch(() => null),
+    publishToSlots(getInfo).catch(() => null),
+  ]);
+  if (!fs && !slots) throw new Error('Couldn’t list your party publicly right now — friends can still join with the code.');
+  return { refresh: () => fs?.refresh(), close: () => { fs?.close(); slots?.close(); } };
 }
 
 let browser = null; // one broker connection reused while the lobby list is open
@@ -432,19 +479,29 @@ let browser = null; // one broker connection reused while the lobby list is open
  * `onFound(info)` fires the moment each lobby answers so the list fills in live.
  */
 export async function listLobbies(onFound = () => {}) {
-  if (transportKind() === 'local') {
-    const ch = new BroadcastChannel(DIR_CHANNEL);
-    const q = Math.random().toString(36).slice(2);
-    const found = [];
-    ch.onmessage = ({ data }) => { if (data?.a === q && data.info) { found.push(data.info); onFound(data.info); } };
-    ch.postMessage({ q });
-    await sleep(350);
-    ch.close();
-    return found;
-  }
+  const found = new Map();
+  const add = (info) => { if (!info?.code || info.phase === 'closed') return; found.set(info.code, info); onFound(info); };
+  // Firestore answers in well under a second on any network.
+  const fsList = directory().then((dir) => (dir ? dir.list() : null)).then((list) => { for (const l of list || []) add(l); return !!list; }).catch(() => false);
+  const p2p = (transportKind() === 'local' ? (dirOnly() ? Promise.reject() : localScan(add)) : slotScan(add)).then(() => true).catch(() => false);
+  const [okFs, okP2p] = await Promise.all([fsList, p2p]);
+  if (!okFs && !okP2p) throw new Error('offline');
+  return [...found.values()];
+}
+
+async function localScan(add) {
+  const ch = new BroadcastChannel(DIR_CHANNEL);
+  const q = Math.random().toString(36).slice(2);
+  ch.onmessage = ({ data }) => { if (data?.a === q && data.info) add(data.info); };
+  ch.postMessage({ q });
+  await sleep(350);
+  ch.close();
+}
+
+/** Knock on every PeerJS listing slot; occupied ones answer with their card. */
+async function slotScan(add) {
   if (!browser || browser.destroyed || browser.disconnected) { browser?.destroy(); browser = await openPeer(); }
   const peer = browser;
-  const found = [];
   const pending = new Map();
   const onErr = (e) => {
     if (e.type !== 'peer-unavailable') return;
@@ -456,14 +513,14 @@ export async function listLobbies(onFound = () => {}) {
     let conn = null;
     const done = () => { if (!pending.has(slot)) return; pending.delete(slot); clearTimeout(t); try { conn?.close(); } catch { /* ignore */ } resolve(); };
     pending.set(slot, done);
-    const t = setTimeout(done, 4500);
+    // A cross-network WebRTC handshake can take several seconds (relay servers).
+    const t = setTimeout(done, 9000);
     conn = peer.connect(DIR_PREFIX + slot, { reliable: true, serialization: 'json' });
-    conn.on('data', (d) => { if (d?.t === 'lobbyinfo' && d.info) { found.push(d.info); onFound(d.info); } done(); });
+    conn.on('data', (d) => { if (d?.t === 'lobbyinfo' && d.info) add(d.info); done(); });
     conn.on('error', done);
     conn.on('close', done);
   })));
   peer.off('error', onErr);
-  return found;
 }
 export function stopBrowsing() { browser?.destroy(); browser = null; }
 /** Hand the lobby browser's live broker connection to a join, saving a round trip. */
