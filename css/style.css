@@ -1123,3 +1123,7 @@ body.home-wide main#app { width: min(1060px, 100%); }
 .pw-pips { display: inline-flex; gap: 3px; }
 .pw-pips i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.5; }
 .pw-pips i.on { background: currentColor; opacity: 1; box-shadow: 0 0 6px currentColor; }
+
+/* ads */
+.ad-box { margin: 18px auto 0; padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); min-height: 120px; }
+.ad-label { display: block; text-align: center; color: var(--faint); font-size: 0.65rem; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 6px; }

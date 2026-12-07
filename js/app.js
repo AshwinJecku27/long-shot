@@ -13,6 +13,7 @@ import { initAccountUI, openAuth, leaderboardScreen } from './account.js';
 import { openGuide } from './guide.js';
 import { startSky, setReducedMotion, warp } from './fx.js';
 import { sfx, setSound, soundOn, setMusic, music } from './audio.js';
+import { adSlot } from './ads.js';
 
 const app = {
   bank: null,
@@ -159,6 +160,7 @@ function homeScreen() {
           tile('📅', 'Archive', 'Replay past skies', () => app.go('archive')),
           tile('📚', 'Library', `${bs.categories + bs.wordPrompts} prompts`, () => app.go('library')),
           tile('📊', 'Stats', stats.played ? `${stats.played} played · best ${stats.best}` : 'Streaks & rare finds', () => openStats())))),
+    adSlot('home'),
     h('div.bank-stats',
       h('span', h('b', bs.answers.toLocaleString()), ' curated answers'),
       h('span', h('b', bs.words.toLocaleString()), ' dictionary words'),
@@ -167,7 +169,8 @@ function homeScreen() {
 }
 
 const footer = () => h('footer.site',
-  `© ${new Date().getUTCFullYear()} Longshot · A new Daily Sky every day at midnight UTC.`);
+  `© ${new Date().getUTCFullYear()} Longshot · A new Daily Sky every day at midnight UTC.`, h('br'),
+  h('a', { href: 'privacy.html' }, 'Privacy'), ' · ', h('a', { href: 'privacy.html#terms' }, 'Terms'));
 
 // ----------------------------------------------------------- daily/archive -
 async function startDaily(key, isArchive = false) {

@@ -11,6 +11,7 @@ import { burst, confetti } from './fx.js';
 import { track, myAvatar, openProfile, levelInfo, AVATARS, ACH_AVATARS } from './progress.js';
 import { account } from './cloud.js';
 import { POWER_INFO, helpDot, openGuide } from './guide.js';
+import { adSlot } from './ads.js';
 
 export const COLORS = ['#8b6cff', '#ff7ad9', '#ffd166', '#4be3b0', '#5cc8ff', '#ff8f5c', '#c3f25c', '#ff5c7a', '#b8a6ff', '#7af0ff'];
 const REACTIONS = ['🔥', '😂', '🤯', '👏', '😭', '🌟'];
@@ -1247,6 +1248,7 @@ function runClient(app, conn, me, code) {
             h('small.award-text', a.text));
         }))) : null,
       raceBoard(),
+      adSlot('results'),
       h('div.row', { style: { margin: '16px 0 70px' } },
         conn.isHost
           ? [h('button.btn.primary', { onclick: () => send({ t: 'start' }) }, '↻ Play again'), h('button.btn', { onclick: () => send({ t: 'lobby' }) }, 'Back to lobby')]

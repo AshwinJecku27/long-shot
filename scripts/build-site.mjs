@@ -17,6 +17,20 @@ await build({
 });
 for (const f of ['manifest.webmanifest', 'assets', 'data', 'vendor']) await cp(f, `${out}/${f}`, { recursive: true });
 
+// Privacy & terms page (AdSense requires one), with the contact address filled in.
+const cfg = await readFile('js/config.js', 'utf8');
+const pick = (re) => (cfg.match(re) || [])[1] || '';
+const email = pick(/CONTACT_EMAIL\s*=\s*'([^']*)'/);
+const adClient = pick(/client:\s*'(ca-pub-\d+)'/);
+let privacy = await readFile('privacy.html', 'utf8');
+privacy = email ? privacy.replace('<a id="mail" href="#">contact us</a>', `<a href="mailto:${email}">${email}</a>`) : privacy.replace(/<h2>Contact<\/h2>[\s\S]*?<\/p>/, '');
+if (!adClient) privacy = privacy.replace(/<h2>Advertising and cookies<\/h2>[\s\S]*?<\/ul>/, '');
+await writeFile(`${out}/privacy.html`, privacy);
+// ads.txt authorizes Google to sell ads on this domain.
+if (adClient) await writeFile(`${out}/ads.txt`, `google.com, ${adClient.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n`);
+// Cloudflare Pages / Netlify headers.
+await writeFile(`${out}/_headers`, `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/sw.js\n  Cache-Control: no-cache\n`);
+
 const html = (await readFile('index.html', 'utf8')).replace(/<!--[\s\S]*?-->/g, '').replace(/\n\s*\n/g, '\n');
 await writeFile(`${out}/index.html`, html);
 
