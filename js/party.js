@@ -2,6 +2,7 @@
 // answers the same prompt at once. Rarer answers score more — and if two
 // players give the same answer, both get only half points.
 import { h, mount, toast, copyText, modal, closeModal, GROUP_ICONS, GROUP_NAMES } from './ui.js';
+import { checkWithJudge, wantsJudge } from './judge.js';
 import { tierInfo, TIERS, shuffle } from './engine.js';
 import { keyOf } from './normalize.js';
 import qrcode from '../vendor/qrcode.mjs';
@@ -398,16 +399,32 @@ class PartyHost {
     this.broadcast({ t: 'sys', text: `⭐ Crowd favorite: ${winners.map((p) => p.name).join(' & ')} +${CROWD_BONUS}`, sound: 'coin' });
   }
 
-  submit(pid, msg) {
+  async submit(pid, msg) {
     const reply = (m) => this.send(pid, { t: 'verdict', req: msg.req, ...m });
-    if (this.phase !== 'round' || msg.round !== this.round) return reply({ ok: false, reason: 'error', hint: 'That round is over.' });
+    const closed = () => {
+      if (this.phase !== 'round' || msg.round !== this.round) return { ok: false, reason: 'error', hint: 'That round is over.' };
+      const prev = this.answers[pid];
+      if (prev) return prev.req === msg.req ? prev.verdict : { ok: false, reason: 'error', hint: 'You already locked in.' };
+      return null;
+    };
+    if (closed()) return reply(closed());
     if (Date.now() < this.startAt - 250) return reply({ ok: false, reason: 'error', hint: 'Not yet — wait for liftoff!' });
-    const prev = this.answers[pid];
-    if (prev) return reply(prev.req === msg.req ? prev.verdict : { ok: false, reason: 'error', hint: 'You already locked in.' });
     const promptId = this.prompts[this.round];
     const text = String(msg.text || '').slice(0, 60);
-    const r = this.app.bank.check(promptId, text);
-    if (!r.ok) return reply({ ok: false, reason: r.reason, hint: r.hint });
+    let r = this.app.bank.check(promptId, text);
+    if (wantsJudge(this.app.bank, promptId, r)) {
+      // Only bank misses reach the AI judge; one at a time per player.
+      this.judging ||= new Map();
+      if (this.judging.has(pid)) {
+        // A re-send of the same request is answered when the judge is done.
+        if (this.judging.get(pid) === msg.req) return;
+        return reply({ ok: false, reason: 'error', hint: 'Still checking your last answer…' });
+      }
+      this.judging.set(pid, msg.req);
+      try { r = await checkWithJudge(this.app.bank, promptId, text); } finally { this.judging.delete(pid); }
+      if (closed()) return reply(closed());
+    }
+    if (!r.ok) return reply({ ok: false, reason: r.reason, hint: r.hint, judged: r.judged });
     // Letter Lock twist: only answers starting with the round's letter count.
     const lock = this.twist?.kind === 'letter' ? this.twist.letter : null;
     if (lock) {

@@ -92,6 +92,7 @@ export function answerView(opts) {
     help.classList.add('err');
     help.textContent = res.reason === 'pattern' ? `“${text}” doesn’t fit. ${res.hint}`
       : res.reason === 'error' ? res.hint || 'Something went wrong — try again.'
+      : res.judged ? `🤖 The judge checked “${text}” — it doesn’t fit. Try another!`
       : `Hmm, “${text}” isn’t on our list. Try another!`;
     announce(help.textContent);
     input.select();
@@ -113,7 +114,11 @@ export function answerView(opts) {
     clearSuggest();
     go.disabled = true;
     let res;
+    // Slow answers are with the AI judge: say so rather than look frozen.
+    const slow = setTimeout(() => { if (!done) { help.classList.remove('err'); help.textContent = '🤖 Not on our list — asking the judge…'; } }, 350);
     try { res = await opts.check(text); } catch (err) { res = { ok: false, reason: 'error', hint: err.message }; }
+    clearTimeout(slow);
+    if (!done && help.textContent.startsWith('🤖 Not on')) help.textContent = '';
     go.disabled = false;
     if (done) return;
     if (res.ok && res.corrected && askBeforeCorrecting()) return showSuggest(text, res);
@@ -223,6 +228,7 @@ export function resultView({ result, input, reveal, hud, nextLabel = 'Next promp
       result ? h('div.your-answer', 'You said ', h('b', result.display)) : null,
       result?.corrected ? h('div.corrected', `✎ autocorrected from “${input}”`) : null,
       result?.via === 'surname' ? h('div.corrected', '✓ matched by surname') : null,
+      result?.via === 'ai' ? h('div.corrected', '🤖 approved by the AI judge') : null,
       extra || null,
       reveal ? h('div.reveal',
         h('div', h('h4', '🔥 Most people say'), h('div.pills', reveal.top.map((x) => h('span.pill.t1', x)))),

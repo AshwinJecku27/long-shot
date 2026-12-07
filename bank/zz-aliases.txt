@@ -1,0 +1,264 @@
+# Nicknames and other names people actually type, attached to existing answers.
+# "= answer / other name / other name" (the first name must already be in the category).
+
++@uscity
+= philadelphia / philly
+= new york / nyc / new york city / the big apple / big apple
+= los angeles / la / l.a.
+= las vegas / vegas / sin city
+= san francisco / sf / frisco / san fran
+= chicago / chi town / chitown / chi-town / the windy city
+= new orleans / nola / the big easy
+= washington dc / dc / d.c. / washington
+= atlanta / atl / hotlanta
+= boston / beantown
+= houston / h-town / htown
+= detroit / motor city / the d
+= nashville / music city
+= miami / the 305
+= dallas / big d
+= san diego / sd
+= minneapolis / mpls
+= indianapolis / indy
+= albuquerque / abq
+= oklahoma city / okc
+= kansas city / kc
+= salt lake city / slc
+= saint louis / stl
+= cincinnati / cincy
+= pittsburgh / pgh
+= baltimore / bmore / charm city
+= denver / mile high city
+= seattle / emerald city
+= portland / pdx / rip city
+
++@usstate
+= california / cali / ca
+= texas / tx
+= florida / fla / fl
+= new york / ny
+= massachusetts / mass
+= pennsylvania / penn / pa
+= washington / washington state
+= new jersey / nj / jersey
+= north carolina / nc
+= south carolina / sc
+= north dakota / nd
+= south dakota / sd
+= west virginia / wv
+= new mexico / nm
+= new hampshire / nh
+= rhode island / ri
+= mississippi / miss
+= tennessee / tenn
+= connecticut / conn
+= colorado / colo
+= michigan / mich
+= wisconsin / wisc
+= minnesota / minn
+= arizona / az
+= oklahoma / okla
+= louisiana / la
+
++@country
+= united states / usa / us / america / the states / united states of america
+= united kingdom / uk / britain / great britain / england
+= united arab emirates / uae / emirates
+= democratic republic of the congo / drc / dr congo / congo kinshasa
+= republic of the congo / congo brazzaville
+= south korea / korea / s korea
+= north korea / n korea / dprk
+= netherlands / holland / the netherlands
+= czechia / czech republic
+= ivory coast / cote divoire / côte d'ivoire
+= eswatini / swaziland
+= myanmar / burma
+= turkey / turkiye / türkiye
+= north macedonia / macedonia
+= timor-leste / east timor
+= cape verde / cabo verde
+= vatican city / vatican / holy see
+= new zealand / nz / aotearoa
+= saudi arabia / ksa
+= bosnia and herzegovina / bosnia
+= trinidad and tobago / trinidad
+= antigua and barbuda / antigua
+= saint kitts and nevis / st kitts
+= papua new guinea / png
+
++@capital
+= washington dc / washington / dc
+= mexico city / cdmx
+= kyiv / kiev
+= beijing / peking
+= new delhi / delhi
+= buenos aires / bsas
+
++@worldcity
+= mumbai / bombay
+= chennai / madras
+= kolkata / calcutta
+= beijing / peking
+= kyiv / kiev
+= ho chi minh city / saigon / hcmc
+= mexico city / cdmx
+= rio de janeiro / rio
+= sao paulo / são paulo / sampa
+= saint petersburg / st petersburg / petersburg / leningrad
+= istanbul / constantinople
+= cape town / kaapstad
+= hong kong / hk
+
++@ukcity
+= london / ldn
+= manchester / manny
+= newcastle / newcastle upon tyne / toon
+= birmingham / brum
+= edinburgh / auld reekie
+
++@holiday
+= christmas / xmas / x-mas / christmas day
+= thanksgiving / turkey day
+= new years eve / nye / new year's eve
+= new years day / new year's day / new year
+= valentines day / valentines / vday / v-day / valentine's day
+= saint patricks day / st patricks day / st paddys day / paddys day
+= fourth of july / 4th of july / july 4th / independence day
+= halloween / hallowe'en / all hallows eve
+= easter / easter sunday
+= hanukkah / chanukah / hanukah
+= ramadan / ramzan
+= diwali / deepavali
+
++@fastfood
+= mcdonalds / mickey ds / mickey d's / maccas / mcd / mcds / micky ds
+= kentucky fried chicken / kfc
+= burger king / bk
+= taco bell / tbell / t bell
+= dunkin / dunkin donuts / dunkin' / dd
+= in-n-out / in n out / innout / in and out
+= chick-fil-a / chick fil a / chickfila / cfa
+= five guys / 5 guys
+= raising canes / canes / raising cane's
+= jack in the box / jack in box / jitb
+= whataburger / wab
+= panda express / panda
+
++@restaurantchain
+= olive garden / og
+= texas roadhouse / roadhouse
+= cheesecake factory / the cheesecake factory
+= buffalo wild wings / bdubs / b-dubs / bww
+= ihop / international house of pancakes
+
++@element
+= hydrogen / h
+= helium / he
+= lithium / li
+= carbon / c
+= nitrogen / n
+= oxygen / o
+= fluorine / f
+= neon / ne
+= sodium / na
+= magnesium / mg
+= aluminum / al / aluminium
+= silicon / si
+= phosphorus / p
+= sulfur / s / sulphur
+= chlorine / cl
+= argon / ar
+= potassium / k
+= calcium / ca
+= iron / fe
+= copper / cu
+= zinc / zn
+= silver / ag
+= tin / sn
+= gold / au
+= mercury / hg
+= lead / pb
+= uranium / u
+= plutonium / pu
+= tungsten / w
+= platinum / pt
+= nickel / ni
+= cobalt / co
+= titanium / ti
+= iodine / i
+= radon / rn
+= krypton / kr
+= xenon / xe
+
++@sport
+= soccer / football / futbol / fútbol
+= american football / football / gridiron
+= basketball / bball / hoops
+= baseball / america's pastime
+= ice hockey / hockey
+= table tennis / ping pong / pingpong
+= mixed martial arts / mma / ufc
+= track and field / athletics / track
+
++@videogame
+= grand theft auto / gta / gta 5 / gta v
+= call of duty / cod
+= the legend of zelda / zelda / loz
+= super smash bros / smash / smash bros
+= league of legends / lol / league
+= counter-strike / counter strike / cs / csgo / cs2
+= world of warcraft / wow
+= animal crossing / ac
+= red dead redemption / rdr / red dead
+= five nights at freddys / fnaf / five nights at freddy's
+= rocket league / rl
+
++@app
+= instagram / insta / ig / the gram
+= snapchat / snap / sc
+= youtube / yt
+= tiktok / tik tok / tt
+= facebook / fb
+= whatsapp / whats app / wa
+= twitter / x
+= spotify / spot
+= netflix / flix
+
++@techcompany
+= meta / facebook / meta platforms
+= google / alphabet
+= x / twitter
+
++@schoolsubject
+= mathematics / math / maths
+= physical education / pe / gym
+= english / ela / english language arts / language arts
+= social studies / ss
+= computer science / cs / comp sci
+= chemistry / chem
+= biology / bio
+= economics / econ
+= psychology / psych
+
++@tvshow
+= the office / office
+= its always sunny in philadelphia / always sunny / iasip
+= brooklyn nine-nine / brooklyn 99 / b99
+
++@band
+= the beatles / beatles / fab four
+= red hot chili peppers / rhcp / chili peppers
+= guns n roses / gnr / guns and roses
+= acdc / ac dc / ac-dc
+
++@nbateam
+= los angeles lakers / lakers / la lakers
+= golden state warriors / warriors / dubs / gsw
+= philadelphia 76ers / sixers / 76ers
+= oklahoma city thunder / okc / thunder
+
++@nflteam
+= new england patriots / pats / patriots
+= philadelphia eagles / birds / eagles
+= tampa bay buccaneers / bucs
+= las vegas raiders / raiders

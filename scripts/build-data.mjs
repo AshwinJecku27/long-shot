@@ -21,17 +21,19 @@ const PEOPLE = new Set(['scientist', 'painter', 'composer', 'uspresident', 'harr
 function parseBank() {
   const files = readdirSync(join(root, 'bank')).filter((f) => f.endsWith('.txt')).sort();
   const categories = [];
-  const ids = new Set();
+  const byId = new Map();
+  const later = []; // "+@id" extension blocks, applied once every category exists
   for (const file of files) {
     const lines = readFileSync(join(root, 'bank', file), 'utf8').split(/\r?\n/);
     let cur = null;
     lines.forEach((raw, i) => {
       const line = raw.trim();
       if (!line || line.startsWith('#')) return;
+      const where = `${file}:${i + 1}`;
+      if (line.startsWith('+@')) { cur = { ext: line.slice(2).split('|')[0].trim(), rows: [] }; later.push(cur); return; }
       if (line.startsWith('@')) {
         const [id, prompt, group, extra = ''] = line.slice(1).split('|').map((s) => s.trim());
-        if (ids.has(id)) throw new Error(`${file}:${i + 1} duplicate category id "${id}"`);
-        ids.add(id);
+        if (byId.has(id)) throw new Error(`${where} duplicate category id "${id}"`);
         cur = { id, prompt, group: group || 'misc', tiers: [[], [], [], [], []], seen: new Map() };
         if (PEOPLE.has(id)) cur.people = true;
         // "since YYYY-MM-DD": new categories only enter the Daily Sky from that
@@ -39,27 +41,48 @@ function parseBank() {
         const since = extra.match(/since\s+(\d{4}-\d{2}-\d{2})/);
         if (since) cur.since = since[1];
         categories.push(cur);
+        byId.set(id, cur);
         return;
       }
-      const m = line.match(/^([1-5])\s+(.*)$/);
-      if (!m || !cur) throw new Error(`${file}:${i + 1} cannot parse: ${line.slice(0, 60)}`);
-      const tier = Number(m[1]);
-      for (const item of m[2].split(',')) {
-        const forms = item.split('/').map((s) => s.trim()).filter(Boolean);
-        if (!forms.length) continue;
-        const keep = [];
-        for (const f of forms) {
-          const k = singular(keyOf(f));
-          if (!k) continue;
-          if (cur.seen.has(k)) continue; // dup within category: first (most common tier) wins
-          cur.seen.set(k, f);
-          keep.push(f.replace(/\s+/g, ' '));
-        }
-        if (keep.length) cur.tiers[tier - 1].push(keep.join('|'));
-      }
+      if (!cur) throw new Error(`${where} line outside a category: ${line.slice(0, 60)}`);
+      if (cur.ext) { cur.rows.push([line, where]); return; }
+      addLine(cur, line, where);
     });
   }
+  for (const block of later) {
+    const cat = byId.get(block.ext);
+    if (!cat) throw new Error(`extension for unknown category "${block.ext}"`);
+    for (const [line, where] of block.rows) addLine(cat, line, where);
+  }
   return categories.map(({ seen, ...c }) => c);
+}
+
+/** One bank line: "<tier> answer/alias, answer…" or "= existing answer/alias/alias". */
+function addLine(cur, line, where) {
+  if (line.startsWith('=')) {
+    // Extra names for an answer that's already in the category.
+    const forms = line.slice(1).split('/').map((s) => s.trim()).filter(Boolean);
+    const target = cur.seen.get(singular(keyOf(forms[0])));
+    if (!target) { if (process.env.ALIAS_DEBUG) warn(`${where} no answer "${forms[0]}" in ${cur.id}`); return; }
+    const fresh = forms.slice(1).filter((f) => { const k = singular(keyOf(f)); if (!k || cur.seen.has(k)) return false; cur.seen.set(k, target); return true; });
+    if (fresh.length) target.list[target.at] += '|' + fresh.map((f) => f.replace(/\s+/g, ' ')).join('|');
+    return;
+  }
+  const m = line.match(/^([1-5])\s+(.*)$/);
+  if (!m) throw new Error(`${where} cannot parse: ${line.slice(0, 60)}`);
+  const list = cur.tiers[Number(m[1]) - 1];
+  for (const item of m[2].split(',')) {
+    const forms = item.split('/').map((s) => s.trim()).filter(Boolean);
+    const keep = [];
+    const ref = { list, at: list.length };
+    for (const f of forms) {
+      const k = singular(keyOf(f));
+      if (!k || cur.seen.has(k)) continue; // dup within category: first (most common tier) wins
+      cur.seen.set(k, ref);
+      keep.push(f.replace(/\s+/g, ' '));
+    }
+    if (keep.length) list.push(keep.join('|'));
+  }
 }
 
 // --------------------------------------------------------------- words ----

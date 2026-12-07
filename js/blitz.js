@@ -1,6 +1,7 @@
 // Blitz: 60 seconds, as many prompts as you can. Every answer builds a combo
 // multiplier; skipping breaks it. Pure arcade.
 import { h, mount, toast, copyText, countUp } from './ui.js';
+import { checkWithJudge } from './judge.js';
 import { tierInfo, shuffle } from './engine.js';
 import { store, save } from './store.js';
 import { answerView } from './round.js';
@@ -52,7 +53,7 @@ export async function playBlitz(app) {
       launchLabel: '60 seconds · go fast',
       hud: hud(),
       footNote: h('span.faint', { style: { fontSize: '.85rem' } }, run.combo ? `⚠️ Skipping resets your ×${multFor(run.combo).toFixed(1)} combo` : 'Answer in a row to build a combo (up to ×3)', ' ', helpDot('blitz', 'How Blitz works')),
-      check: async (text) => app.bank.check(id, text),
+      check: (text) => checkWithJudge(app.bank, id, text),
       onLock: (r, input) => {
         run.combo++;
         run.maxCombo = Math.max(run.maxCombo, run.combo);
