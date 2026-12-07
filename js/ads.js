@@ -21,12 +21,11 @@ function loadAdsense() {
 
 const box = (...kids) => h('aside.ad-box', { 'aria-label': 'Advertisement' }, h('small.ad-label', 'Advertisement'), ...kids);
 
-// Adsterra ads run in their own sandboxed frame: several can share a page
-// (their code uses globals), and an ad can never redirect or take over the game.
-// Banners have a fixed size; native banners fill the width and report their
-// height back so the frame grows to fit.
-const RESIZE = `<script>(function(){var last=0;function send(){var h=Math.ceil(document.body.getBoundingClientRect().height);if(h!==last){last=h;parent.postMessage({lsAdH:h},'*');}}
-new ResizeObserver(send).observe(document.body);setInterval(send,1000);})();<\/script>`;
+// Adsterra ads load from small pages on our own domain (ad-home.html,
+// ad-results.html — generated at build time from js/config.js), so the ad
+// network sees the real site. The frame may run scripts and open ads in a new
+// tab, but can never navigate the game away. Native banners report their
+// height so the frame grows to fit.
 const frames = new Set();
 addEventListener('message', (e) => {
   const hgt = e.data && e.data.lsAdH;
@@ -37,14 +36,13 @@ addEventListener('message', (e) => {
   }
 });
 
-function adsterraSlot(code) {
+function adsterraSlot(name, code) {
   const num = (k) => Number((code.match(new RegExp(`['"]?${k}['"]?\\s*:\\s*(\\d+)`)) || [])[1]) || 0;
   const w = num('width'), hgt = num('height');
   const fluid = !w || !hgt; // native banner
   const frame = h('iframe.ad-frame', {
-    title: 'Advertisement', scrolling: 'no', 'data-fluid': fluid ? '1' : null,
-    sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox',
-    srcdoc: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;color:#dfe5ff;font-family:system-ui,sans-serif}</style></head><body>${code}${fluid ? RESIZE : ''}</body></html>`,
+    title: 'Advertisement', scrolling: 'no', src: `ad-${name}.html`, 'data-fluid': fluid ? '1' : null,
+    sandbox: 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',
     style: fluid
       ? { width: '100%', height: '280px', border: '0', display: 'block' }
       : { width: `${w}px`, height: `${hgt}px`, maxWidth: '100%', border: '0', display: 'block', margin: '0 auto' },
@@ -57,7 +55,7 @@ function adsterraSlot(code) {
 export function adSlot(name) {
   if (!adsEnabled) return null;
   const code = adsterraCode(name);
-  if (code) return adsterraSlot(code);
+  if (code) return adsterraSlot(name, code);
   const slot = ADS.slots?.[name];
   if (!ADS.client || !slot) return null;
   loadAdsense();
