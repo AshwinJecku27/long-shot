@@ -1181,3 +1181,6 @@ button.star-btn:hover { transform: scale(1.08); filter: none; }
 .star-btn.self { cursor: default; opacity: 0.85; }
 @keyframes starPop { 50% { transform: scale(1.25); } }
 .sb-row .star-btn { justify-self: end; }
+
+.ad-box.ad-empty { display: none; }
+.ad-frame { background: transparent; color-scheme: dark; }

@@ -35,8 +35,10 @@ const adsterraBlock = (cfg.match(/adsterra:\s*\{([\s\S]*?)\n  \},/) || [])[1] ||
 for (const [, name, code] of adsterraBlock.matchAll(/(\w+):\s*`([\s\S]*?)`/g)) {
   if (!code.trim()) continue;
   const fluid = !/width'?\s*:\s*\d+/.test(code);
-  const resize = fluid ? `<script>(function(){var last=0;function send(){var h=Math.ceil(document.body.getBoundingClientRect().height);if(h&&h!==last){last=h;parent.postMessage({lsAdH:h},'*');}}new ResizeObserver(send).observe(document.body);setInterval(send,1000);})();</script>` : '';
-  await writeFile(`${out}/ad-${name}.html`, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;color:#dfe5ff;font-family:system-ui,sans-serif}</style></head><body>\n${code.trim()}\n${resize}</body></html>\n`);
+  // Reports to the game: the content height (native banners grow to fit) and
+  // whether an ad actually showed up, so empty boxes can be hidden.
+  const watch = `<script>(function(){var last=0,shown=false;function filled(){var els=document.querySelectorAll('iframe,img,a,ins,div');for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.width*r.height>4000&&(els[i].tagName!=='DIV'||els[i].textContent.trim()||els[i].querySelector('img,iframe')))return true;}return false;}function send(){var h=Math.ceil(document.body.getBoundingClientRect().height);if(!shown&&filled()){shown=true;parent.postMessage({lsAdFilled:1},'*');}if(${fluid ? 'true' : 'false'}&&h&&h!==last){last=h;parent.postMessage({lsAdH:h},'*');}}if(window.ResizeObserver)new ResizeObserver(send).observe(document.body);setInterval(send,800);setTimeout(function(){if(!filled())parent.postMessage({lsAdEmpty:1},'*');},12000);})();</script>`;
+  await writeFile(`${out}/ad-${name}.html`, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="robots" content="noindex"><style>:root{color-scheme:dark}html,body{margin:0;padding:0;background:transparent;overflow:hidden;color:#dfe5ff;font-family:system-ui,sans-serif}</style></head><body>\n${code.trim()}\n${watch}</body></html>\n`);
 }
 // Cloudflare Pages / Netlify headers.
 await writeFile(`${out}/_headers`, `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/sw.js\n  Cache-Control: no-cache\n`);

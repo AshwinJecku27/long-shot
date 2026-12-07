@@ -23,16 +23,21 @@ const box = (...kids) => h('aside.ad-box', { 'aria-label': 'Advertisement' }, h(
 
 // Adsterra ads load from small pages on our own domain (ad-home.html,
 // ad-results.html — generated at build time from js/config.js), so the ad
-// network sees the real site. The frame may run scripts and open ads in a new
-// tab, but can never navigate the game away. Native banners report their
-// height so the frame grows to fit.
+// network sees the real site. The frame is not sandboxed: ad networks often
+// refuse to fill sandboxed frames. Native banners report their height so the
+// frame grows to fit; a box that never gets an ad hides itself.
 const frames = new Set();
 addEventListener('message', (e) => {
-  const hgt = e.data && e.data.lsAdH;
-  if (!hgt) return;
+  const d = e.data;
+  if (!d || !(d.lsAdH || d.lsAdFilled || d.lsAdEmpty)) return;
   for (const f of frames) {
     if (!f.isConnected) { frames.delete(f); continue; }
-    if (f.contentWindow === e.source && f.dataset.fluid) f.style.height = `${Math.max(60, Math.min(900, hgt))}px`;
+    if (f.contentWindow !== e.source) continue;
+    const box = f.closest('.ad-box');
+    if (d.lsAdFilled) { f.dataset.filled = '1'; box?.classList.remove('ad-empty'); }
+    // No ad arrived (no fill yet, ad blocker, school filter): hide the box.
+    if (d.lsAdEmpty && !f.dataset.filled) box?.classList.add('ad-empty');
+    if (d.lsAdH && f.dataset.fluid) f.style.height = `${Math.max(60, Math.min(900, d.lsAdH))}px`;
   }
 });
 
@@ -42,7 +47,6 @@ function adsterraSlot(name, code) {
   const fluid = !w || !hgt; // native banner
   const frame = h('iframe.ad-frame', {
     title: 'Advertisement', scrolling: 'no', src: `ad-${name}.html`, 'data-fluid': fluid ? '1' : null,
-    sandbox: 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',
     style: fluid
       ? { width: '100%', height: '280px', border: '0', display: 'block' }
       : { width: `${w}px`, height: `${hgt}px`, maxWidth: '100%', border: '0', display: 'block', margin: '0 auto' },
