@@ -83,7 +83,7 @@ The repo can stay **private**; only the built, minified site in `_site/` is publ
 4. Firebase → **Authentication → Settings → Authorized domains**: add the new domain.
 5. Every push to `main` now redeploys automatically.
 
-The old GitHub Pages workflow only runs when started by hand (Actions tab).
+The site is also deployed to GitHub Pages on every push to `main` (`.github/workflows/pages.yml`).
 
 ## ✦ Turn on accounts (Firebase, free tier)
 

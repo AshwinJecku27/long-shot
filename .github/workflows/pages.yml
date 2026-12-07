@@ -1,7 +1,9 @@
 name: Deploy to GitHub Pages
 
-# Hosting moved to Cloudflare Pages; this only runs when started by hand.
+# Deploys to GitHub Pages on every push to main (Cloudflare Pages deploys too).
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
