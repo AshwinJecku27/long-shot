@@ -85,15 +85,6 @@ The repo can stay **private**; only the built, minified site in `_site/` is publ
 
 The old GitHub Pages workflow only runs when started by hand (Actions tab).
 
-## ✦ Ads (Google AdSense)
-
-1. Sign up at https://adsense.google.com with your custom domain (not a `*.pages.dev` or `github.io` address).
-2. While Google reviews the site, set `ADS.client` in `js/config.js` to your publisher ID (`ca-pub-…`) and `CONTACT_EMAIL` to a contact address. The build then publishes `ads.txt` and adds an advertising section to `privacy.html`.
-3. In **Privacy & messaging**, turn on the GDPR consent message (required for EEA/UK visitors).
-4. Once approved, create two **Display** ad units and paste their slot IDs into `ADS.slots.home` and `ADS.slots.results`.
-
-Ads only appear on the home screen and results screens, never during a round, and never on `localhost` or `?net=local`.
-
 ## ✦ Turn on accounts (Firebase, free tier)
 
 Accounts, cloud saves and leaderboards use Firebase. Until it's configured, the game runs in guest-only mode and hides the account features.

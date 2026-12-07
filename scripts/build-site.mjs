@@ -17,27 +17,12 @@ await build({
 });
 for (const f of ['manifest.webmanifest', 'assets', 'data', 'vendor']) await cp(f, `${out}/${f}`, { recursive: true });
 
-// Privacy & terms page (AdSense requires one), with the contact address filled in.
+// Privacy & terms page, with the contact address filled in.
 const cfg = await readFile('js/config.js', 'utf8');
-const pick = (re) => (cfg.match(re) || [])[1] || '';
-const email = pick(/CONTACT_EMAIL\s*=\s*'([^']*)'/);
-const adClient = pick(/client:\s*'(ca-pub-\d+)'/);
+const email = (cfg.match(/CONTACT_EMAIL\s*=\s*'([^']*)'/) || [])[1] || '';
 let privacy = await readFile('privacy.html', 'utf8');
 privacy = email ? privacy.replace('<a id="mail" href="#">contact us</a>', `<a href="mailto:${email}">${email}</a>`) : privacy.replace(/<h2>Contact<\/h2>[\s\S]*?<\/p>/, '');
-const adsterra = /adsterra:\s*\{[\s\S]*?`\s*<script/.test(cfg);
-if (!adClient && adsterra) privacy = privacy.replace(/<h2>Advertising and cookies<\/h2>[\s\S]*?<\/ul>/, '<h2>Advertising and cookies</h2>\n  <p>Longshot is free because it shows ads. Ads are provided by <b>Adsterra</b>, which may use cookies and similar technologies to show and measure ads. See <a href="https://adsterra.com/privacy-policy/" rel="noopener">Adsterra\'s privacy policy</a>. You can block or delete cookies in your browser settings.</p>');
-else if (!adClient) privacy = privacy.replace(/<h2>Advertising and cookies<\/h2>[\s\S]*?<\/ul>/, '');
 await writeFile(`${out}/privacy.html`, privacy);
-// ads.txt authorizes Google to sell ads on this domain.
-if (adClient) await writeFile(`${out}/ads.txt`, `google.com, ${adClient.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n`);
-// Adsterra ad pages: each placement's code in its own same-origin page.
-const adsterraBlock = (cfg.match(/adsterra:\s*\{([\s\S]*?)\n  \},/) || [])[1] || '';
-for (const [, name, code] of adsterraBlock.matchAll(/(\w+):\s*`([\s\S]*?)`/g)) {
-  if (!code.trim()) continue;
-  const fluid = !/width'?\s*:\s*\d+/.test(code);
-  const resize = fluid ? `<script>(function(){var last=0;function send(){var h=Math.ceil(document.body.getBoundingClientRect().height);if(h&&h!==last){last=h;parent.postMessage({lsAdH:h},'*');}}new ResizeObserver(send).observe(document.body);setInterval(send,1000);})();</script>` : '';
-  await writeFile(`${out}/ad-${name}.html`, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;color:#dfe5ff;font-family:system-ui,sans-serif}</style></head><body>\n${code.trim()}\n${resize}</body></html>\n`);
-}
 // Cloudflare Pages / Netlify headers.
 await writeFile(`${out}/_headers`, `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/sw.js\n  Cache-Control: no-cache\n`);
 

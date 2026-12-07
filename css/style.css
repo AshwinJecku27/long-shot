@@ -1125,8 +1125,6 @@ body.home-wide main#app { width: min(1060px, 100%); }
 .pw-pips i.on { background: currentColor; opacity: 1; box-shadow: 0 0 6px currentColor; }
 
 /* ads */
-.ad-box { margin: 18px auto 0; padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); min-height: 120px; }
-.ad-label { display: block; text-align: center; color: var(--faint); font-size: 0.65rem; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 6px; }
 
 /* ---- v7: party modes, twists, crowd stars, QR ---- */
 .setting-block { padding: 12px 0; border-bottom: 1px solid var(--border); }
@@ -1181,3 +1179,21 @@ button.star-btn:hover { transform: scale(1.08); filter: none; }
 .star-btn.self { cursor: default; opacity: 0.85; }
 @keyframes starPop { 50% { transform: scale(1.25); } }
 .sb-row .star-btn { justify-self: end; }
+
+
+/* ---- v8: seamless joining ---- */
+.quick-card { display: grid; gap: 12px; background: linear-gradient(135deg, rgba(139,108,255,.18), rgba(255,122,217,.10)); border-color: rgba(139,108,255,.35); }
+.quick-card h3 { margin: 0 0 2px; }
+.quick-btn { font-size: 1.05rem; }
+.lobby-tags { display: block; color: var(--faint); font-size: .72rem; margin-top: 2px; }
+.lobby-item.connecting { opacity: .75; pointer-events: none; }
+.lobby-item.connecting .lobby-go { animation: lobbyPulse .8s ease-in-out infinite alternate; }
+@keyframes lobbyPulse { from { opacity: .4; } to { opacity: 1; } }
+@media (max-width: 820px) {
+  /* Phones: Quick play, then the live party list, then the rest. */
+  .party-cols { display: flex; flex-direction: column; gap: 0; }
+  .party-col { display: contents; }
+  .party-cols .card { order: 3; width: 100%; }
+  .party-cols .quick-card { order: 1; }
+  .party-cols .lobby-panel { order: 2; }
+}
