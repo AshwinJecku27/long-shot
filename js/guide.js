@@ -25,16 +25,21 @@ export const POWER_INFO = {
 function body(tab, opts) {
   switch (tab) {
     case 'party': return h('div.guide-body',
-      h('p.lead', 'Everyone answers the same prompt at the same time. Rarer answers score more — but if two of you say the same thing, you both get half.'),
+      h('p.lead', 'Made for a room full of friends, each on their own phone. Everyone answers the same prompt at the same time, then the reveal shows who was a genius and who was basic.'),
       h('div.rules',
-        rule('⚡', 'Matching = half points', 'Give the same answer as another player and you each get 50%. Think of what others won’t say.'),
+        rule('📱', 'Join in seconds', 'Everyone plays on their own phone. Scan the host’s QR code, tap the invite link, or type the 4-letter code.'),
+        rule('💎', 'Mode · Rarity', 'The classic. Give the same answer as another player and you each get 50%. Think of what others won’t say.'),
+        rule('🧠', 'Mode · Mind Meld', 'The opposite! Every friend who gives the same answer as you adds +40. Read the room.'),
+        rule('🐺', 'Mode · Lone Wolf', 'Rarity scoring, but any match scores zero. High risk, high reward.'),
+        rule('🌀', 'Chaos twists', 'Some rounds get a twist, announced before liftoff: 🔤 Letter Lock (answers must start with a letter), 🙃 Upside Down (common answers score big), 💰 Jackpot (one secret answer is worth +150), ⚡ Lightning (12 seconds), ✖️ Double Trouble (×2).'),
+        rule('⭐', 'Crowd stars · +15', 'During each reveal, star your favorite answer from someone else. The most-starred player gets +15. Funny answers deserve love.'),
         rule('🚀', 'Boost · 1 per game', POWER_INFO.boost.long, 'boost'),
         rule('🛡️', 'Shield · 1 per game', POWER_INFO.shield.long, 'shield'),
         rule('⏱', 'Power-up timing', 'Fire a power-up any time during a round before you lock in your answer. Only one per round.'),
         rule('🏁', 'Speed bonus · +10', 'The first player to lock in a valid answer each round gets +10 on top.'),
         rule('🌟', 'Final round · ×2', 'All points in the last round are doubled. A big comeback is always possible.'),
         rule('🗳️', 'Vote kick', 'Anyone can start a 30-second vote to remove a player. It passes with a majority of the other players.')),
-      h('p.faint.small-print', 'The host can switch power-ups, the final-round double and the speed bonus on or off in the lobby. Up to 12 players per party.'));
+      h('p.faint.small-print', 'The host picks the mode and topic pack, and can switch twists, crowd stars, power-ups, the final-round double and the speed bonus on or off in the lobby. Up to 12 players per party.'));
     case 'blitz': return h('div.guide-body',
       h('p.lead', '60 seconds. Endless prompts. Every answer in a row raises your multiplier.'),
       h('div.ladder', [1, 2, 3, 4, 5].map((n) => h('div.rung', h('b', `×${(1 + 0.5 * (n - 1)).toFixed(1)}`), h('small', n === 5 ? '5+ in a row' : `${n} in a row`)))),
