@@ -123,3 +123,21 @@ test('new categories have answers in every tier', () => {
     c.tiers.forEach((t, i) => assert.ok(t.length > 0, `${c.id} tier ${i + 1} is empty`));
   }
 });
+
+test('word-level matching: order, filler, partial, clipped', () => {
+  const ok = (id, s, want) => { const r = bank.check(id, s); assert.ok(r.ok && !r.corrected, `${s} should count`); assert.equal(r.entry.display, want); };
+  const sug = (id, s, want) => { const r = bank.check(id, s); assert.ok(r.ok && r.corrected, `${s} should be a suggestion`); assert.ok(r.alternatives.some((e) => e.display === want), `${s} -> ${want}`); };
+  ok('movie', 'titanic movie', 'Titanic');
+  ok('movie', 'lion king the', 'The Lion King');
+  ok('dogbreed', 'golden retriever dog', 'Golden Retriever');
+  ok('breakfast', 'eggs scrambled', 'Scrambled Eggs');
+  ok('mountain', 'everest mountain', 'Mount Everest');
+  sug('actor', 'leonardo', 'Leonardo Dicaprio');
+  sug('actor', 'dicapro', 'Leonardo Dicaprio');
+  sug('uscity', 'colorado spr', 'Colorado Springs');
+  ok('uscity', 'san fran', 'San Francisco');
+  sug('videogame', 'fortnight', 'Fortnite');
+  sug('fruit', 'apple pie', 'Apple');
+  assert.equal(bank.check('fruit', 'asdfgh').ok, false);
+  assert.equal(bank.check('breakfast', 'corn dog').ok, false);
+});

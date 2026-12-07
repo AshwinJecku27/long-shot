@@ -123,7 +123,19 @@ function nearest(s, pool, tierOf, idOf = (v) => v, { strict = false } = {}) {
   return [...found.values()].sort((a, b) => a.score - b.score).slice(0, MAX_SUGGESTIONS);
 }
 
-const titleCase = (s) => s.replace(/(^|[\s\-(])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+export const titleCase = (s) => s.replace(/(^|[\s\-(])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+
+// ------------------------------------------------------ word-level matching ---
+// Little words that never decide an answer.
+const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'for', 'to', 'my', 'de', 'la', 'le', 'el']);
+// Words people tack on that just restate the category ("Titanic movie",
+// "golden retriever dog", "Mount Everest mountain").
+const FILLER = new Set(['movie', 'film', 'show', 'series', 'tv', 'song', 'single', 'album', 'band', 'group', 'game', 'videogame', 'book', 'novel',
+  'dog', 'cat', 'breed', 'bird', 'fish', 'animal', 'tree', 'flower', 'plant', 'city', 'town', 'country', 'state', 'island', 'mountain', 'mount',
+  'lake', 'river', 'sea', 'ocean', 'park', 'brand', 'company', 'team', 'club', 'fc', 'character', 'person', 'singer', 'rapper', 'actor', 'actress',
+  'player', 'artist', 'thing', 'kind', 'type', 'sort', 'one', 'some', 'like', 'um', 'uh', 'famous', 'popular', 'called', 'named', 'is', 'it', 'its', 'i', 'say']);
+const toks = (text) => clean(text).split(' ').map(singular).filter((t) => t && !STOP.has(t));
+const intersect = (a, b) => { const out = new Set(); for (const x of a) if (b.has(x)) out.add(x); return out; };
 
 // ------------------------------------------------------- category index ---
 class CategoryIndex {
@@ -134,6 +146,9 @@ class CategoryIndex {
     this.sing = new Map();
     this.surname = new Map();
     this.fuzzyPool = [];
+    this.sorted = new Map(); // words in any order -> entry
+    this.tokIdx = new Map(); // word -> Set of { entry, words }
+    this.promptWords = new Set(toks(cat.prompt || ''));
     cat.tiers.forEach((list, ti) => {
       for (const raw of list) {
         const forms = raw.split('|');
@@ -146,6 +161,12 @@ class CategoryIndex {
           const s = singular(k);
           if (!this.sing.has(s)) this.sing.set(s, entry);
           this.fuzzyPool.push([s, entry, soundKey(s)]);
+          const words = toks(f);
+          if (words.length) {
+            const rec = { entry, words };
+            if (words.length > 1) { const sk = [...words].sort().join(' '); if (!this.sorted.has(sk)) this.sorted.set(sk, entry); }
+            for (const w of new Set(words)) { let set = this.tokIdx.get(w); if (!set) this.tokIdx.set(w, (set = new Set())); set.add(rec); }
+          }
           if (cat.people) {
             const words = clean(f).split(' ');
             if (words.length > 1) {
@@ -171,12 +192,90 @@ class CategoryIndex {
       const sur = this.surname.get(s);
       if (sur && sur !== 'AMBIGUOUS') return { ok: true, entry: sur, corrected: false, via: 'surname' };
     }
+    const words = toks(input);
+    // Same words, any order: "potatoes mashed", "king lion".
+    if (words.length > 1) {
+      const hit = this.sorted.get([...words].sort().join(' '));
+      if (hit) return { ok: true, entry: hit, corrected: false, via: 'order' };
+    }
+    // Category filler around a real answer: "Titanic movie", "golden retriever dog".
+    // If the extra words just restate the prompt, it counts outright.
+    const core = words.filter((w) => !FILLER.has(w) && !this.promptWords.has(w));
+    if (core.length && core.length < words.length) {
+      const ck = core.join('');
+      const hit = this.exact.get(ck) || this.sing.get(singular(ck)) || (core.length > 1 && this.sorted.get([...core].sort().join(' ')));
+      if (hit) return { ok: true, entry: hit, corrected: false, via: 'filler' };
+    }
     // Autocorrect: the closest bank entries. The player confirms the
     // suggestion before it counts (see round.js), so we can be generous.
-    const strict = !!dict && !clean(input).includes(' ') && (dict.has(k) || dict.has(s));
-    const near = nearest(s, this.fuzzyPool, (e) => e.tier, (e) => e.key, { strict });
-    if (near.length) return { ok: true, entry: near[0].value, corrected: true, alternatives: near.map((n) => n.value) };
+    const sugg = [];
+    const add = (e) => { if (e && !sugg.includes(e) && sugg.length < MAX_SUGGESTIONS) sugg.push(e); };
+    // Part of a longer answer: "DiCaprio", "Dark Knight", "Spider Verse".
+    const partial = this.covering(words);
+    if (partial.length && partial.length <= MAX_SUGGESTIONS) partial.forEach(add);
+    if (!sugg.length) {
+      const strict = !!dict && !clean(input).includes(' ') && (dict.has(k) || dict.has(s));
+      for (const n of nearest(s, this.fuzzyPool, (e) => e.tier, (e) => e.key, { strict })) add(n.value);
+      // A long real word can still be a misspelling ("fortnight" for Fortnite).
+      if (!sugg.length && strict && s.length >= 7) for (const n of nearest(s, this.fuzzyPool, (e) => e.tier, (e) => e.key)) add(n.value);
+    }
+    // An answer buried in a longer phrase: "my dog is a beagle".
+    if (!sugg.length) this.contained(words).forEach(add);
+    // Misspelled part of a name: "dicapro" -> DiCaprio.
+    if (!sugg.length && words.length <= 3) {
+      const fixed = words.map((w) => (this.tokIdx.has(w) || w.length < 4 ? w : nearest(w, this.tokPool(), () => 1, (v) => v)[0]?.value || null));
+      if (fixed.every(Boolean) && fixed.join(' ') !== words.join(' ')) {
+        const fk = fixed.join('');
+        add(this.exact.get(fk) || this.sing.get(singular(fk)));
+        if (!sugg.length) { const c = this.covering(fixed); if (c.length <= MAX_SUGGESTIONS) c.forEach(add); }
+      }
+    }
+    if (sugg.length) return { ok: true, entry: sugg[0], corrected: true, alternatives: sugg };
     return { ok: false, reason: 'unknown' };
+  }
+
+  /** Entries that contain every given word (the player left some out), most likely first. */
+  covering(words) {
+    if (!words.length || words.join('').length < 4 || words.some((w) => w.length < 3)) return [];
+    let recs = null;
+    for (const w of words) {
+      let set = this.tokIdx.get(w);
+      // A clipped word: "san fran", "nat geo".
+      if (!set && w.length >= 3) {
+        set = new Set();
+        for (const [t, rs] of this.tokIdx) if (t.length > w.length && t.startsWith(w)) for (const r of rs) set.add(r);
+      }
+      if (!set?.size) return [];
+      recs = recs ? intersect(recs, set) : new Set(set);
+      if (!recs.size) return [];
+    }
+    const best = new Map();
+    for (const r of recs) {
+      const extra = r.words.length - words.length;
+      if (extra < 0 || (extra === 0 && r.words.join(' ') === words.join(' '))) continue;
+      const score = extra * 2 + r.entry.tier;
+      if (!best.has(r.entry) || score < best.get(r.entry)) best.set(r.entry, score);
+    }
+    return [...best].sort((a, b) => a[1] - b[1]).map(([e]) => e);
+  }
+
+  /** Entries whose every word appears in a longer input, biggest match first. */
+  contained(words) {
+    if (words.length < 2) return [];
+    const have = new Set(words);
+    const best = new Map();
+    for (const w of have) for (const r of this.tokIdx.get(w) || []) {
+      if (r.words.every((x) => have.has(x))) {
+        const len = r.words.join('').length;
+        if (len >= 4 && (!best.has(r.entry) || len > best.get(r.entry))) best.set(r.entry, len);
+      }
+    }
+    return [...best].sort((a, b) => b[1] - a[1]).map(([e]) => e).slice(0, MAX_SUGGESTIONS);
+  }
+
+  tokPool() {
+    if (!this._tokPool) this._tokPool = [...this.tokIdx.keys()].filter((w) => w.length >= 4).map((w) => [w, w, soundKey(w)]);
+    return this._tokPool;
   }
 
   get size() { return this.entries.length; }

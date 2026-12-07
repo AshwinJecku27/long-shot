@@ -1,5 +1,6 @@
 // Single-player runs: the Daily Sky, archive replays and practice.
 import { h, mount, toast, copyText, fmtClock, countUp } from './ui.js';
+import { checkWithJudge } from './judge.js';
 import { tierInfo, rankFor, MISS_EMOJI, hash32, MAX_PER_PROMPT } from './engine.js';
 import { store, save, recordFind, computeStats } from './store.js';
 import { puzzleNumber, msUntilNext, todayKey, addDays } from './daily.js';
@@ -64,7 +65,7 @@ export function playRun(app, { mode, key = null, prompts, title }) {
       duration: seconds,
       deadline: rec.current.deadline,
       hud: hud(i),
-      check: async (text) => app.bank.check(id, text),
+      check: (text) => checkWithJudge(app.bank, id, text),
       onLock: (r, input) => record(r, input),
       onTimeout: () => record(null, ''),
       onSkip: () => record(null, null),

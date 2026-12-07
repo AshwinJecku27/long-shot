@@ -159,6 +159,7 @@ export function soundKey(k) {
   if (!k) return '';
   let s = k
     .replace(/[0-9]/g, '')
+    .replace(/igh/g, 'i') // silent gh: night ≈ nite, light ≈ lite
     .replace(/ph/g, 'f').replace(/gh/g, 'g').replace(/ck/g, 'k').replace(/qu/g, 'kw').replace(/q/g, 'k')
     .replace(/x/g, 'ks').replace(/wr/g, 'r').replace(/kn/g, 'n').replace(/mb$/g, 'm')
     .replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/z/g, 's').replace(/dg/g, 'j')
