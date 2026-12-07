@@ -24,7 +24,9 @@ const email = pick(/CONTACT_EMAIL\s*=\s*'([^']*)'/);
 const adClient = pick(/client:\s*'(ca-pub-\d+)'/);
 let privacy = await readFile('privacy.html', 'utf8');
 privacy = email ? privacy.replace('<a id="mail" href="#">contact us</a>', `<a href="mailto:${email}">${email}</a>`) : privacy.replace(/<h2>Contact<\/h2>[\s\S]*?<\/p>/, '');
-if (!adClient) privacy = privacy.replace(/<h2>Advertising and cookies<\/h2>[\s\S]*?<\/ul>/, '');
+const adsterra = /adsterra:\s*\{[\s\S]*?`\s*<script/.test(cfg);
+if (!adClient && adsterra) privacy = privacy.replace(/<h2>Advertising and cookies<\/h2>[\s\S]*?<\/ul>/, '<h2>Advertising and cookies</h2>\n  <p>Longshot is free because it shows ads. Ads are provided by <b>Adsterra</b>, which may use cookies and similar technologies to show and measure ads. See <a href="https://adsterra.com/privacy-policy/" rel="noopener">Adsterra\'s privacy policy</a>. You can block or delete cookies in your browser settings.</p>');
+else if (!adClient) privacy = privacy.replace(/<h2>Advertising and cookies<\/h2>[\s\S]*?<\/ul>/, '');
 await writeFile(`${out}/privacy.html`, privacy);
 // ads.txt authorizes Google to sell ads on this domain.
 if (adClient) await writeFile(`${out}/ads.txt`, `google.com, ${adClient.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n`);
