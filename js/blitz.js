@@ -8,7 +8,6 @@ import { sfx, music } from './audio.js';
 import { burst, confetti } from './fx.js';
 import { track } from './progress.js';
 import { helpDot } from './guide.js';
-import { adSlot } from './ads.js';
 
 const SECONDS = 60;
 const LAUNCH = 3000;
@@ -109,7 +108,6 @@ export async function playBlitz(app) {
         h('div.share-row',
           h('button.btn.primary', { onclick: () => app.go('blitz') }, '↻ Blitz again'),
           h('button.btn', { onclick: share }, '✦ Share'))),
-      adSlot('results'),
       h('div.center', { style: { marginTop: '16px' } }, h('button.btn.ghost', { onclick: () => app.go('home') }, '← Home'))));
     requestAnimationFrame(() => countUp(scoreEl, run.score, 1400));
   };
