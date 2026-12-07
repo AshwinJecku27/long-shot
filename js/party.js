@@ -2,7 +2,9 @@
 // answers the same prompt at once. Rarer answers score more — and if two
 // players give the same answer, both get only half points.
 import { h, mount, toast, copyText, modal, closeModal, GROUP_ICONS, GROUP_NAMES } from './ui.js';
-import { tierInfo, scoreRound, shuffle } from './engine.js';
+import { tierInfo, TIERS, shuffle } from './engine.js';
+import { keyOf } from './normalize.js';
+import qrcode from '../vendor/qrcode.mjs';
 import { hostParty, joinParty, makeCode, cleanCode, randomToken, transportKind, publishLobby, listLobbies, stopBrowsing } from './net.js';
 import { answerView, resultView } from './round.js';
 import { store, save } from './store.js';
@@ -21,7 +23,23 @@ const LAUNCH_MS = 3500; // "3, 2, 1" before each round opens
 const MAX_PLAYERS = 12;
 const SPEED_BONUS = 10;
 const POWERS = { boost: { icon: '🚀', name: 'Boost', desc: 'Double this round’s points' }, shield: { icon: '🛡️', name: 'Shield', desc: 'Immune to matching penalties' } };
-const DEFAULTS = { rounds: 7, seconds: 25, mix: 'mixed', visibility: 'private', powerups: true, finalDouble: true, speedBonus: true };
+const DEFAULTS = { rounds: 7, seconds: 25, mix: 'mixed', visibility: 'private', powerups: true, finalDouble: true, speedBonus: true, mode: 'classic', twists: true, crowd: true };
+const CROWD_BONUS = 15;
+const JACKPOT_BONUS = 150;
+const LIGHTNING_SECONDS = 12;
+export const MODES = {
+  classic: { icon: '💎', name: 'Rarity', short: 'Rarer answers score more. Say the same thing as someone? You both get half.' },
+  meld: { icon: '🧠', name: 'Mind Meld', short: 'Think alike! +40 for every friend who gives the same answer as you.' },
+  lonewolf: { icon: '🐺', name: 'Lone Wolf', short: 'Rarity scoring — but any match scores ZERO. Trust no one.' },
+};
+export const TWISTS = {
+  letter: { icon: '🔤', name: 'Letter Lock', text: (t) => `Your answer must start with “${(t.letter || '').toUpperCase()}”` },
+  reverse: { icon: '🙃', name: 'Upside Down', text: () => 'Common answers score big, rare ones score small' },
+  jackpot: { icon: '💰', name: 'Jackpot', text: () => `One secret answer is worth +${JACKPOT_BONUS}. Find it!` },
+  lightning: { icon: '⚡', name: 'Lightning Round', text: () => `Only ${LIGHTNING_SECONDS} seconds!` },
+  double: { icon: '✖️', name: 'Double Trouble', text: () => 'Every point this round ×2' },
+};
+const PACKS = [['mixed', '🎲 Everything'], ['categories', '🧠 Trivia only'], ['words', '🔤 Wordplay'], ['culture', '🎬 Pop culture'], ['food', '🍕 Food'], ['everyday', '🏠 Everyday'], ['animals', '🐾 Animals'], ['geo', '🌍 Geography'], ['science', '🔬 Science']];
 const AVATAR_SET = new Set([...AVATARS.map(([a]) => a), ...Object.values(ACH_AVATARS)]);
 
 let session = null; // active connection; torn down when leaving the party screen
@@ -163,6 +181,7 @@ class PartyHost {
       case 'submit': this.submit(pid, msg); break;
       case 'bye': this.leave(pid); break;
       case 'power': this.usePower(pid, String(msg.kind)); break;
+      case 'star': this.star(pid, String(msg.target)); break;
       case 'votekick': this.voteKick(pid, String(msg.target)); break;
       case 'unvote': { const v = this.votes.get(String(msg.target)); if (v) { v.voters.delete(pid); if (!v.voters.size) this.endVote(String(msg.target)); else this.push(); } break; }
       case 'react':
@@ -231,7 +250,7 @@ class PartyHost {
 
   applySettings(next = {}) {
     if (!next || typeof next !== 'object') return;
-    const ok = { rounds: [5, 7, 10, 15], seconds: [15, 25, 40, 60], mix: ['mixed', 'categories', 'words'], visibility: ['private', 'public'], powerups: [true, false], finalDouble: [true, false], speedBonus: [true, false] };
+    const ok = { rounds: [5, 7, 10, 15], seconds: [15, 25, 40, 60], mix: PACKS.map(([k]) => k), visibility: ['private', 'public'], powerups: [true, false], finalDouble: [true, false], speedBonus: [true, false], mode: Object.keys(MODES), twists: [true, false], crowd: [true, false] };
     for (const [k, allowed] of Object.entries(ok)) if (allowed.includes(next[k])) this.settings[k] = next[k];
     if (typeof next.name === 'string') {
       const n = next.name.replace(/\s+/g, ' ').trim().slice(0, 32);
@@ -290,6 +309,7 @@ class PartyHost {
     let pool;
     if (mix === 'categories') pool = cats;
     else if (mix === 'words') pool = words;
+    else if (mix !== 'mixed') pool = cats.filter((id) => this.app.bank.prompt(id).group === mix);
     else {
       pool = [];
       // Roughly one wordplay prompt for every four category prompts.
@@ -300,6 +320,9 @@ class PartyHost {
     for (const [id, p] of this.players) if (!p.connected) this.forget(id);
     for (const p of this.players.values()) { p.score = 0; p.last = 0; p.powers = { boost: 1, shield: 1 }; }
     this.history = [];
+    this.starTotals = new Map();
+    this.jackpots = new Map();
+    this.lastTwist = null;
     this.awards = null;
     this.beginRound();
   }
@@ -310,10 +333,63 @@ class PartyHost {
     this.answers = {};
     this.revealData = null;
     this.used = {};
-    this.startAt = Date.now() + LAUNCH_MS;
-    this.endsAt = this.startAt + this.settings.seconds * 1000 + 400;
+    this.starsBy = {};
+    this.twist = this.pickTwist();
+    this.roundSeconds = this.twist?.kind === 'lightning' ? LIGHTNING_SECONDS : this.settings.seconds;
+    this.startAt = Date.now() + LAUNCH_MS + (this.twist ? 1200 : 0);
+    this.endsAt = this.startAt + this.roundSeconds * 1000 + 400;
     this.timer = setTimeout(() => this.endRound(), this.endsAt - Date.now() + 250);
     this.push();
+  }
+
+  /** Chaos twists: some rounds (never the first or the final one) get a rule change. */
+  pickTwist() {
+    const total = this.prompts.length;
+    if (!this.settings.twists || this.round === 0 || (this.settings.finalDouble && this.round === total - 1) || Math.random() > 0.45) return null;
+    const id = this.prompts[this.round];
+    const prompt = this.app.bank.prompt(id);
+    const kinds = ['double'];
+    if (this.settings.seconds > 15) kinds.push('lightning');
+    if (this.settings.mode !== 'meld') kinds.push('reverse');
+    let letters = [], mids = [];
+    if (prompt.type === 'cat') {
+      const entries = this.app.bank.index(id).entries;
+      const n = {}, easy = {};
+      for (const e of entries) { const c = e.key[0]; if (!/[a-z]/.test(c)) continue; n[c] = (n[c] || 0) + 1; if (e.tier <= 3) easy[c] = (easy[c] || 0) + 1; }
+      letters = Object.keys(n).filter((c) => n[c] >= 10 && (easy[c] || 0) >= 4);
+      if (letters.length) kinds.push('letter', 'letter');
+      mids = entries.filter((e) => e.tier === 2 || e.tier === 3);
+      if (mids.length >= 6) kinds.push('jackpot', 'jackpot');
+    }
+    const choices = kinds.filter((k) => k !== this.lastTwist);
+    const kind = choices[Math.floor(Math.random() * choices.length)];
+    this.lastTwist = kind;
+    const twist = { kind };
+    if (kind === 'letter') twist.letter = letters[Math.floor(Math.random() * letters.length)];
+    if (kind === 'jackpot') { const e = mids[Math.floor(Math.random() * mids.length)]; twist.jackpot = { key: e.key, display: e.display, tier: e.tier }; }
+    return twist;
+  }
+
+  /** Crowd votes: star someone else's answer during the reveal (one star each). */
+  star(pid, target) {
+    if (this.phase !== 'reveal' || !this.settings.crowd || pid === target) return;
+    const row = this.revealData?.answers.find((r) => r.pid === target);
+    if (!row || !row.display) return;
+    if (this.starsBy[pid] === target) delete this.starsBy[pid]; else this.starsBy[pid] = target;
+    this.push();
+  }
+
+  applyCrowd() {
+    if (!this.settings.crowd) return;
+    const tally = new Map();
+    for (const [voter, target] of Object.entries(this.starsBy || {})) if (this.players.has(voter) && this.players.has(target)) tally.set(target, (tally.get(target) || 0) + 1);
+    this.starsBy = {};
+    const max = Math.max(0, ...tally.values());
+    if (!max) return;
+    for (const [pid, n] of tally) this.starTotals.set(pid, (this.starTotals.get(pid) || 0) + n);
+    const winners = [...tally].filter(([, n]) => n === max).map(([pid]) => this.players.get(pid));
+    for (const p of winners) { p.score += CROWD_BONUS; p.last += CROWD_BONUS; }
+    this.broadcast({ t: 'sys', text: `⭐ Crowd favorite: ${winners.map((p) => p.name).join(' & ')} +${CROWD_BONUS}`, sound: 'coin' });
   }
 
   submit(pid, msg) {
@@ -326,6 +402,19 @@ class PartyHost {
     const text = String(msg.text || '').slice(0, 60);
     const r = this.app.bank.check(promptId, text);
     if (!r.ok) return reply({ ok: false, reason: r.reason, hint: r.hint });
+    // Letter Lock twist: only answers starting with the round's letter count.
+    const lock = this.twist?.kind === 'letter' ? this.twist.letter : null;
+    if (lock) {
+      const typed = keyOf(text);
+      const fits = (e) => e.key.startsWith(lock) || (!r.corrected && typed.startsWith(lock));
+      const miss = { ok: false, reason: 'pattern', hint: `🔤 Letter Lock: it has to start with “${lock.toUpperCase()}”.` };
+      if (r.corrected) {
+        const alts = (r.alternatives || [r.entry]).filter(fits);
+        if (!alts.length) return reply(miss);
+        r.alternatives = alts;
+        r.entry = alts[0];
+      } else if (!fits(r.entry)) return reply(miss);
+    }
     let entry = r.entry;
     if (r.corrected) {
       // Autocorrections must be confirmed by the player before they count.
@@ -351,38 +440,63 @@ class PartyHost {
   endRound() {
     if (this.phase !== 'round') return;
     clearTimeout(this.timer);
-    const all = {};
-    for (const p of this.players.values()) {
-      const a = this.answers[p.id];
-      all[p.id] = a ? { key: a.key, display: a.display, tier: a.tier, corrected: a.corrected } : null;
-    }
-    const scored = scoreRound(all);
+    const mode = this.settings.mode;
+    const tw = this.twist?.kind;
+    const counts = new Map();
+    for (const p of this.players.values()) { const a = this.answers[p.id]; if (a) counts.set(a.key, (counts.get(a.key) || 0) + 1); }
     const final = this.settings.finalDouble && this.round === this.prompts.length - 1 && this.prompts.length > 1;
     // First valid lock-in of the round earns a speed bonus.
     let first = null;
     if (this.settings.speedBonus) for (const [pid, a] of Object.entries(this.answers)) if (this.players.has(pid) && (!first || a.at < this.answers[first].at)) first = pid;
+    const hits = [];
     const rows = [...this.players.values()].map((p) => {
-      const sc = scored[p.id] || {};
       const a = this.answers[p.id];
       const power = this.used[p.id] || null;
-      let pts = sc.points || 0;
-      const shielded = power === 'shield' && sc.shared > 0;
-      if (shielded) pts = sc.base;
-      if (power === 'boost') pts *= 2;
-      if (final) pts *= 2;
+      const steps = [];
+      let pts = 0, base = 0, shared = 0, shielded = false, jackpot = false;
+      if (a) {
+        shared = counts.get(a.key) - 1;
+        const t = tierInfo(a.tier);
+        if (mode === 'meld') {
+          base = 10 + 40 * shared;
+          pts = base;
+          steps.push(['meld', shared ? `🧠 ${shared} match${shared > 1 ? 'es' : ''}: 10 + ${40 * shared}` : '🧠 nobody matched: 10']);
+          if (!shared && power === 'shield') { pts = 30; shielded = true; steps.push(['shield', '🛡️ safety net = 30']); }
+          else if (power === 'shield') steps.push(['dim', '🛡️ not needed']);
+        } else {
+          base = tw === 'reverse' ? TIERS[5 - a.tier].points : t.points;
+          steps.push(['tier', tw === 'reverse' ? `🙃 ${t.name} flipped = ${base}` : `${t.name} ${base}`, t.color]);
+          pts = base;
+          if (shared && power === 'shield') { shielded = true; steps.push(['shield', '🛡️ match blocked']); }
+          else if (shared && mode === 'lonewolf') { pts = 0; steps.push(['meld', '🐺 matched = 0']); }
+          else if (shared) { pts = Math.round(pts / 2); steps.push(['meld', `👯 matched: ½ = ${pts}`]); }
+          else if (power === 'shield') steps.push(['dim', '🛡️ not needed']);
+        }
+        if (power === 'boost' && pts) { pts *= 2; steps.push(['boost', `🚀 ×2 = ${pts}`]); }
+        if (tw === 'double' && pts) { pts *= 2; steps.push(['final', `✖️ ×2 = ${pts}`]); }
+        if (final && pts) { pts *= 2; steps.push(['final', `🌟 ×2 = ${pts}`]); }
+        if (tw === 'jackpot' && this.twist.jackpot.key === a.key) {
+          pts += JACKPOT_BONUS; jackpot = true; hits.push(p.id);
+          this.jackpots.set(p.id, (this.jackpots.get(p.id) || 0) + 1);
+          steps.push(['jackpot', `💰 +${JACKPOT_BONUS} jackpot!`]);
+        }
+      } else if (power) steps.push(['dim', `${POWERS[power].icon} ${POWERS[power].name} wasted — no answer`]);
       const fast = first === p.id && pts > 0;
-      if (fast) pts += SPEED_BONUS;
+      if (fast) { pts += SPEED_BONUS; steps.push(['fast', `⚡ +${SPEED_BONUS} first`]); }
       p.last = pts;
       p.score += pts;
-      return { pid: p.id, ...sc, points: pts, power, shielded, fast, final, at: a ? a.at : null };
+      return { pid: p.id, key: a?.key, display: a?.display, tier: a?.tier || 0, corrected: !!a?.corrected, shared, base, points: pts, power, shielded, fast, final, jackpot, steps, at: a ? a.at : null };
     });
     this.history.push({ round: this.round, prompt: this.app.bank.prompt(this.prompts[this.round])?.prompt, rows });
     const promptId = this.prompts[this.round];
     this.revealData = {
       final,
+      mode,
+      twist: this.twist ? { kind: this.twist.kind, letter: this.twist.letter, jackpot: this.twist.jackpot?.display, hits } : null,
       answers: rows,
       reveal: this.app.bank.reveal(promptId),
     };
+    this.starsBy = {};
     this.phase = 'reveal';
     this.autoAt = Date.now() + REVEAL_SECONDS * 1000;
     this.timer = setTimeout(() => this.next(), REVEAL_SECONDS * 1000);
@@ -391,6 +505,7 @@ class PartyHost {
 
   next() {
     clearTimeout(this.timer);
+    if (this.phase === 'reveal') this.applyCrowd();
     if (this.round + 1 >= this.prompts.length) {
       this.phase = 'final';
       this.awards = this.computeAwards();
@@ -422,6 +537,10 @@ class PartyHost {
     for (const r of all) if (r.tier && !r.shared) uniq.set(r.pid, (uniq.get(r.pid) || 0) + 1);
     const lone = [...uniq].sort((a, b) => b[1] - a[1])[0];
     if (lone && lone[1] >= 3) out.push({ icon: '🌌', title: 'Lone Wolf', pid: lone[0], text: `${lone[1]} answers nobody else thought of` });
+    const fav = [...(this.starTotals || [])].sort((a, b) => b[1] - a[1])[0];
+    if (fav && fav[1] >= 2) out.push({ icon: '⭐', title: 'Crowd Favorite', pid: fav[0], text: `${fav[1]} stars from the room` });
+    const jack = [...(this.jackpots || [])].sort((a, b) => b[1] - a[1])[0];
+    if (jack) out.push({ icon: '💰', title: 'Jackpot Hunter', pid: jack[0], text: `Found ${jack[1] > 1 ? `${jack[1]} secret answers` : 'the secret answer'}` });
     const misses = new Map();
     for (const r of all) if (!r.tier) misses.set(r.pid, (misses.get(r.pid) || 0) + 1);
     const lost = [...misses].sort((a, b) => b[1] - a[1])[0];
@@ -444,7 +563,9 @@ class PartyHost {
       firstLock: this.phase === 'round' ? (() => { let f = null; for (const [pid, a] of Object.entries(this.answers)) if (this.players.has(pid) && (!f || a.at < this.answers[f].at)) f = pid; return f; })() : null,
       finalRound: this.settings.finalDouble && this.round === this.prompts.length - 1 && this.prompts.length > 1,
       awards: this.phase === 'final' ? this.awards : null,
-      seconds: this.settings.seconds,
+      seconds: this.phase === 'round' ? this.roundSeconds : this.settings.seconds,
+      twist: this.phase === 'round' && this.twist ? { kind: this.twist.kind, letter: this.twist.letter } : null,
+      starsBy: this.phase === 'reveal' ? this.starsBy : null,
       players: [...this.players.values()].map((pl) => ({
         id: pl.id, name: pl.name, color: pl.color, avatar: pl.avatar, lvl: pl.lvl, score: pl.score, last: pl.last, connected: pl.connected, host: pl.host,
         locked: !!this.answers[pl.id], powers: pl.powers, power: this.phase === 'round' || this.phase === 'reveal' ? this.used[pl.id] || null : null,
@@ -925,6 +1046,7 @@ function runClient(app, conn, me, code) {
       // Only refresh the live parts so typed text and animations survive.
       if (chipsBox) chipsBox.replaceChildren(chipsBox.dataset.race ? raceBoard({ compact: true }) : playerChips());
       if (state.phase === 'round') updateRoundUI();
+      if (state.phase === 'reveal') updateRevealUI();
       if (state.phase === 'lobby') {
         // Don't yank the party-name box out from under the host while typing.
         if (document.activeElement?.dataset?.keep) lobbyStale = true;
@@ -975,15 +1097,30 @@ function runClient(app, conn, me, code) {
         h('div.code', state.code),
         h('div.row', { style: { justifyContent: 'center', marginTop: '8px' } },
           h('button.btn.small', { onclick: async () => { if (await copyText(link)) toast('Invite link copied ✦'); } }, '🔗 Copy invite link'),
-          h('button.btn.small', { onclick: async () => { if (await copyText(state.code)) toast('Code copied'); } }, 'Copy code'))),
+          h('button.btn.small', { onclick: async () => { if (await copyText(state.code)) toast('Code copied'); } }, 'Copy code'),
+          h('button.btn.small', { onclick: () => showQR(link) }, '📱 QR code')),
+        qrMini(link)),
       h('section.card', h('h3', { style: { marginBottom: '12px' } }, 'Players'), (chipsBox = h('div', playerChips()))),
       h('section.card',
         h('h3', { style: { marginBottom: '6px' } }, 'Settings', conn.isHost ? '' : h('span.faint', { style: { fontSize: '.8rem', fontWeight: 500 } }, ' · host decides')),
         conn.isHost ? h('div.setting.name-setting', h('span', 'Party name'), nameBox) : null,
+        h('div.setting-block',
+          h('span.setting-label', 'Game mode'),
+          h('div.mode-grid', Object.entries(MODES).map(([k, m]) => h('button.mode-card', {
+            class: s.mode === k ? 'on' : '', disabled: !conn.isHost, 'aria-pressed': String(s.mode === k),
+            onclick: () => { sfx.click(); send({ t: 'settings', settings: { mode: k } }); },
+          }, h('span.mode-ico', m.icon), h('b', m.name), h('small', m.short))))),
+        h('div.setting-block',
+          h('span.setting-label', 'Topics'),
+          h('div.pack-grid', PACKS.map(([k, label]) => h('button.pack', {
+            class: s.mix === k ? 'on' : '', disabled: !conn.isHost,
+            onclick: () => { sfx.click(); send({ t: 'settings', settings: { mix: k } }); },
+          }, label)))),
         seg('Visibility', 'visibility', [['private', '🔒 Private'], ['public', '🌍 Public']], s.visibility === 'public' ? 'Listed in Open Parties' : 'Code only'),
         seg('Rounds', 'rounds', [[5, '5'], [7, '7'], [10, '10'], [15, '15']]),
         seg('Timer', 'seconds', [[15, '15s'], [25, '25s'], [40, '40s'], [60, '60s']]),
-        seg('Prompts', 'mix', [['mixed', 'Mixed'], ['categories', 'Trivia'], ['words', 'Wordplay']]),
+        seg('Chaos twists', 'twists', onOff, '🔤 Letter Lock · 🙃 Upside Down · 💰 Jackpot · ⚡ Lightning · ✖️ Double'),
+        seg('Crowd stars', 'crowd', onOff, `⭐ Star the best answer each round · +${CROWD_BONUS}`),
         seg('Power-ups', 'powerups', onOff, '🚀 Boost ×2 · 🛡️ Shield, once each'),
         seg('Final round ×2', 'finalDouble', onOff, 'Comebacks are always possible'),
         seg('Speed bonus', 'speedBonus', onOff, `+${SPEED_BONUS} for the first to lock in`)),
@@ -996,12 +1133,48 @@ function runClient(app, conn, me, code) {
         h('div.row', { style: { justifyContent: 'space-between' } }, h('h3', '📜 How scoring works'), h('button.btn.small', { onclick: () => openGuide('party') }, 'Full guide')),
         h('div.tier-strip', [1, 2, 3, 4, 5].map((n) => { const t = tierInfo(n); return h('div', { style: { '--c': t.color } }, h('b', `+${t.points}`), h('small', t.name)); })),
         h('ul.score-rules',
-          h('li', h('span', '👯'), h('div', h('b', 'Same answer as someone?'), ' You both get half.')),
+          h('li', h('span', MODES[s.mode].icon), h('div', h('b', `${MODES[s.mode].name}: `), MODES[s.mode].short)),
+          s.twists ? h('li', h('span', '🌀'), h('div', h('b', 'Chaos twists'), ' hit some rounds at random — read the banner before you answer!')) : null,
+          s.crowd ? h('li', h('span', '⭐'), h('div', h('b', 'Crowd stars:'), ` during each reveal, star your favorite answer. Most stars gets +${CROWD_BONUS}.`)) : null,
           s.powerups ? h('li', h('span', '🚀'), h('div', h('b', 'Boost'), ' doubles one round · 1 per game')) : null,
           s.powerups ? h('li', h('span', '🛡️'), h('div', h('b', 'Shield'), ' blocks the matching penalty for one round · 1 per game')) : null,
           s.speedBonus ? h('li', h('span', '⚡'), h('div', h('b', `+${SPEED_BONUS}`), ' for the first valid lock-in each round')) : null,
           s.finalDouble ? h('li', h('span', '🌟'), h('div', h('b', 'Final round'), ' is worth double')) : null)),
       h('div', { style: { height: '60px' } })));
+  }
+
+  // -- QR code: friends in the same room scan to join -------------------------
+  function qrSvg(text) {
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount();
+    let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+    const el = h('div.qr');
+    el.innerHTML = `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR code to join"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff" rx="1.5"/><path d="${d}" fill="#0b0d1c"/></svg>`;
+    return el;
+  }
+  function qrMini(link) {
+    return h('button.qr-mini', { type: 'button', onclick: () => showQR(link), 'aria-label': 'Show QR code to join' }, qrSvg(link), h('small', '📱 Scan to join'));
+  }
+  function showQR(link) {
+    modal('Scan to join', h('div.center',
+      h('div.qr-big', qrSvg(link)),
+      h('div.code', { style: { marginTop: '12px' } }, state.code),
+      h('p.muted', 'Point a phone camera at the code — it opens the party straight away.')));
+  }
+
+  /** The host's scoring breakdown for one answer: "Flare 60 → 👯 ½ = 30 → 🚀 ×2 = 60". */
+  function stepsView(a) {
+    const steps = (a.steps || []).map(([cls, text, color]) => h('span.step', { class: cls, style: color ? { color } : null }, text));
+    return steps.length > 1 || (steps.length && (!a.tier || a.steps[0][1].startsWith('🙃'))) ? h('div.calc', steps.flatMap((x, i) => (i ? [h('i', '→'), x] : [x]))) : null;
+  }
+
+  function twistBanner(tw) {
+    if (!tw) return null;
+    const info = TWISTS[tw.kind];
+    return h('div.twist-banner', { class: tw.kind }, h('span.tw-ico', info.icon), h('div', h('b', `TWIST · ${info.name}`), h('small', info.text(tw))));
   }
 
   // Power-ups: once per game each, fired before you lock in.
@@ -1043,7 +1216,9 @@ function runClient(app, conn, me, code) {
       state.settings.speedBonus ? (first
         ? h('span.mod.taken', `⚡ +${SPEED_BONUS} speed bonus → ${first.id === myId ? 'you!' : first.name}`)
         : h('span.mod.fast', `⚡ First to lock in gets +${SPEED_BONUS}`)) : null,
-      h('span.mod.meld', '👯 Same answer as someone = half points'),
+      state.settings.mode === 'meld' ? h('span.mod.meld', '🧠 Mind Meld: match your friends for points')
+        : state.settings.mode === 'lonewolf' ? h('span.mod.meld', '🐺 Lone Wolf: any match scores 0')
+          : h('span.mod.meld', '👯 Same answer as someone = half points'),
     ].filter(Boolean);
   }
 
@@ -1113,15 +1288,16 @@ function runClient(app, conn, me, code) {
       duration: state.seconds,
       deadline,
       startAt,
-      launchLabel: state.finalRound ? '🌟 Final round · double points' : `Round ${state.round + 1} of ${state.total}`,
+      launchLabel: state.twist ? `${TWISTS[state.twist.kind].icon} TWIST: ${TWISTS[state.twist.kind].name}!` : state.finalRound ? '🌟 Final round · double points' : `Round ${state.round + 1} of ${state.total}`,
       hud,
-      footNote: h('span.faint', { style: { fontSize: '.85rem' } }, 'Matching someone splits the points!'),
+      footNote: h('span.faint', { style: { fontSize: '.85rem' } }, state.settings.mode === 'meld' ? 'Say what your friends will say!' : state.settings.mode === 'lonewolf' ? 'Matching anyone = 0 points!' : 'Matching someone splits the points!'),
       check: (text) => ask({ t: 'submit', text, round: roundNo }),
       confirm: (text, entry) => ask({ t: 'submit', text, round: roundNo, accept: entry.key }),
       onLock: (res, input) => {
         myResult = { ...res.entry, corrected: res.corrected, via: res.via };
         const v = resultView({ result: myResult, input, hud: header(`Round ${state.round + 1}/${state.total}`), celebrate: true, keepMusic: true,
           extra: h('div', meP()?.power ? h('div.power-badge.inline', { class: meP().power }, `${POWER_INFO[meP().power].icon} ${POWER_INFO[meP().power].name} active · ${POWER_INFO[meP().power].effect}`) : null,
+            lockNote(),
             h('div.muted', { style: { fontSize: '.9rem', marginTop: '14px' } }, h('span.waiting-dots', 'Locked in! Waiting for the others'))) });
         v.el.append(chipsBox);
         mount(v.el);
@@ -1133,6 +1309,11 @@ function runClient(app, conn, me, code) {
     shownPower = meP()?.power || null;
     modBox = h('div.mod-strip', modChips());
     roundView.el.querySelector('.prompt-card').before(modBox);
+    if (state.twist) {
+      roundView.el.querySelector('.prompt-card').before(twistBanner(state.twist));
+      roundView.el.querySelector('.prompt-card').classList.add('twisted');
+      setTimeout(() => sfx.warp(), 200);
+    }
     if (state.settings.powerups) {
       powerBox = h('div.powerbar', powerButtons());
       roundView.el.querySelector('.prompt-card').after(powerBox);
@@ -1141,6 +1322,16 @@ function runClient(app, conn, me, code) {
     roundView.el.append(chipsBox);
     mount(roundView.el);
     updateRoundUI();
+  }
+
+  function lockNote() {
+    const notes = [];
+    if (state.settings.mode === 'meld') notes.push('🧠 Mind Meld: your points come from friends who said the same thing.');
+    if (state.settings.mode === 'lonewolf') notes.push('🐺 Lone Wolf: pray nobody else said it…');
+    if (state.twist?.kind === 'reverse') notes.push('🙃 Upside Down: common answers score big this round.');
+    if (state.twist?.kind === 'jackpot') notes.push('💰 Was it the secret jackpot answer? Find out at the reveal!');
+    if (state.twist?.kind === 'double') notes.push('✖️ Double Trouble: everything ×2.');
+    return notes.length ? h('div.lock-note', notes.map((n) => h('div', n))) : null;
   }
 
   /** "Flare 60 → ½ matched 30 → 🚀 ×2 60 → +10 = 70" — every step, spelled out. */
@@ -1179,22 +1370,33 @@ function runClient(app, conn, me, code) {
     updateCountdown();
     const last = state.round + 1 >= state.total;
     const mine = answers.find((a) => a.pid === myId);
+    const crowd = state.settings.crowd && answers.filter((a) => a.display).length >= 2;
+    const tw = state.reveal.twist;
+    const jackpotCard = tw?.kind === 'jackpot' ? h('div.jackpot-card', { class: tw.hits.length ? 'hit' : '' },
+      h('span', '💰'), h('div', h('small', 'The secret jackpot answer was'), h('b', tw.jackpot)),
+      h('div.jp-who', tw.hits.length ? `Found by ${tw.hits.map((id) => byId.get(id)?.name).filter(Boolean).join(' & ')}! +${JACKPOT_BONUS}` : 'Nobody found it 😱')) : null;
     mount(h('div.screen',
       header(`Round ${state.round + 1}/${state.total}`),
       h('section.card',
         h('div.eyebrow', `${GROUP_ICONS[state.prompt.group] || '✨'} ${GROUP_NAMES[state.prompt.group] || ''}`),
         h('h2', { style: { margin: '6px 0 16px', fontSize: '1.5rem' } }, state.prompt.prompt),
+        tw ? h('div.twist-chip', `${TWISTS[tw.kind].icon} ${TWISTS[tw.kind].name}${tw.letter ? ` · “${tw.letter.toUpperCase()}”` : ''}`) : null,
+        jackpotCard,
+        crowd ? h('div.star-hint', `⭐ Tap the star on your favorite answer — most stars gets +${CROWD_BONUS}`) : null,
         h('div.scoreboard', rows.map((a) => {
           const p = byId.get(a.pid);
           if (!p) return null;
           const t = a.tier ? tierInfo(a.tier) : null;
-          const tags = scoreMath(a, t);
-          return h('div.sb-row.stagger', { 'data-tier': a.tier || 0, style: t ? { borderColor: `color-mix(in srgb, ${t.color} 40%, transparent)` } : null },
+          const tags = a.steps ? stepsView(a) : scoreMath(a, t);
+          const starEl = crowd && a.display ? (a.pid === myId
+            ? h('span.star-btn.self', { 'data-target': a.pid, title: 'Stars from the room' }, '⭐', h('span.star-n', '0'))
+            : h('button.star-btn', { type: 'button', 'data-target': a.pid, title: `Star ${p.name}'s answer`, onclick: () => { sfx.pop(); send({ t: 'star', target: a.pid }); } }, '⭐', h('span.star-n', '0'))) : h('span');
+          return h('div.sb-row.stagger', { 'data-tier': a.tier || 0, class: a.jackpot ? 'jackpot' : '', style: t ? { borderColor: `color-mix(in srgb, ${t.color} 40%, transparent)` } : null },
             avatar(p),
             h('div', h('div', { style: { fontWeight: 650 } }, p.name),
               h('div.sb-ans', a.display ? h('b', a.display) : h('span.faint', 'no answer')),
               tags),
-            h('span'),
+            starEl,
             h('div.sb-pts', { style: { color: t ? t.color : 'var(--faint)' } }, `+${a.points}`, h('small', t ? t.name : '—')));
         })),
         h('div.reveal',
@@ -1213,10 +1415,24 @@ function runClient(app, conn, me, code) {
       const tier = Number(el.dataset.tier);
       if (i === els.length - 1 && tier) sfx.tier(tier); else if (tier) sfx.drum(); else sfx.miss();
     }, 350 + i * gap));
+    updateRevealUI();
+    if (tw?.kind === 'jackpot' && tw.hits.length) setTimeout(() => { sfx.coin(); confetti(tw.hits.includes(myId) ? 200 : 80); }, 500 + els.length * gap);
     if (mine?.shared && !mine.shielded) track('collision');
     if (mine?.power === 'boost' && mine.tier >= 4) track('boostwin');
     if (mine?.tier >= 4) setTimeout(() => burst(null, [tierInfo(mine.tier).color, '#fff'], 50), 350 + els.length * gap);
     if (before >= 0 && after >= 0 && after < before) setTimeout(() => { sfx.overtake(); toast(after === 0 ? '👑 You took the lead!' : `🚀 You moved up to #${after + 1}!`); }, 900 + els.length * gap);
+  }
+
+  function updateRevealUI() {
+    const counts = {};
+    const mineStar = state.starsBy?.[myId];
+    for (const t of Object.values(state.starsBy || {})) counts[t] = (counts[t] || 0) + 1;
+    for (const el of document.querySelectorAll('.star-btn')) {
+      const n = counts[el.dataset.target] || 0;
+      el.querySelector('.star-n').textContent = n;
+      el.classList.toggle('on', mineStar === el.dataset.target);
+      el.classList.toggle('has', n > 0);
+    }
   }
 
   function renderFinal() {

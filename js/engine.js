@@ -202,6 +202,10 @@ export function wordPredicate(wp) {
     case 'vowels': return (w) => /a/.test(w) && /e/.test(w) && /i/.test(w) && /o/.test(w) && /u/.test(w);
     case 'double2': { return (w) => { const d = w.match(/(.)\1/g) || []; return new Set(d).size >= 2; }; }
     case 'length': return (w) => w.length === 3;
+    case 'sameends': return (w) => w.length >= 3 && w[0] === w[w.length - 1];
+    case 'startend': return (w) => w.length >= 3 && w[0] === p[0] && w[w.length - 1] === p[2];
+    case 'alpha': return (w) => w.length >= 5 && [...w].every((c, i) => !i || w[i - 1] <= c);
+    case 'long': return (w) => w.length >= Number(p);
     default: return () => false;
   }
 }
@@ -218,6 +222,10 @@ function patternHint(wp) {
     case 'vowels': return 'It needs A, E, I, O and U.';
     case 'double2': return 'It needs two different double letters.';
     case 'length': return 'Exactly three letters, please.';
+    case 'sameends': return 'It has to start and end with the same letter.';
+    case 'startend': return `It has to start with “${P[0]}” and end with “${P[2]}”.`;
+    case 'alpha': return 'Its letters must be in alphabetical order (5+ letters).';
+    case 'long': return `It needs at least ${P} letters.`;
     default: return '';
   }
 }

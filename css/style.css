@@ -1127,3 +1127,57 @@ body.home-wide main#app { width: min(1060px, 100%); }
 /* ads */
 .ad-box { margin: 18px auto 0; padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); min-height: 120px; }
 .ad-label { display: block; text-align: center; color: var(--faint); font-size: 0.65rem; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 6px; }
+
+/* ---- v7: party modes, twists, crowd stars, QR ---- */
+.setting-block { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.setting-label { display: block; font-weight: 600; margin-bottom: 10px; }
+.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mode-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: transform 0.15s, border-color 0.15s, background 0.15s; font: inherit; }
+.mode-card:not(:disabled):hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.mode-card:disabled { cursor: default; }
+.mode-card .mode-ico { font-size: 1.6rem; }
+.mode-card b { font-family: var(--display); font-size: 1.02rem; }
+.mode-card small { color: var(--muted); font-size: 0.78rem; line-height: 1.35; }
+.mode-card.on { border-color: var(--accent); background: linear-gradient(160deg, rgba(139, 108, 255, 0.28), rgba(255, 122, 217, 0.12)); box-shadow: 0 0 0 1px var(--accent), 0 10px 30px -12px rgba(139, 108, 255, 0.7); }
+.pack-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.pack { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem; cursor: pointer; }
+.pack:disabled { cursor: default; }
+.pack.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
+@media (max-width: 640px) { .mode-grid { grid-template-columns: 1fr; } .mode-card { flex-direction: row; flex-wrap: wrap; align-items: center; } .mode-card small { flex-basis: 100%; } }
+
+.qr-mini { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 14px; padding: 10px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: pointer; font: inherit; }
+.qr-mini .qr svg { width: 112px; height: 112px; display: block; }
+.qr-mini small { font-size: 0.78rem; }
+.qr-big svg { width: min(78vw, 320px); height: auto; display: block; margin: 0 auto; border-radius: 12px; }
+
+.twist-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 12px 16px; border-radius: 18px; background: linear-gradient(120deg, rgba(255, 122, 217, 0.22), rgba(139, 108, 255, 0.22), rgba(92, 200, 255, 0.18)); background-size: 200% 200%; border: 1px solid rgba(255, 122, 217, 0.5); animation: twistIn 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) both, twistShift 4s ease-in-out infinite; }
+.twist-banner .tw-ico { font-size: 1.9rem; animation: twistSpin 1.2s ease-out both; }
+.twist-banner b { display: block; font-family: var(--display); letter-spacing: 0.06em; font-size: 0.92rem; }
+.twist-banner small { color: var(--text); opacity: 0.9; font-size: 0.9rem; }
+.twist-banner.jackpot { border-color: rgba(255, 209, 102, 0.7); background: linear-gradient(120deg, rgba(255, 209, 102, 0.25), rgba(255, 143, 92, 0.18)); }
+.twist-banner.lightning { border-color: rgba(92, 200, 255, 0.7); }
+.prompt-card.twisted { box-shadow: 0 0 0 1px rgba(255, 122, 217, 0.45), 0 20px 60px -25px rgba(255, 122, 217, 0.6); }
+@keyframes twistIn { from { opacity: 0; transform: scale(0.85) rotate(-2deg); } to { opacity: 1; transform: none; } }
+@keyframes twistShift { 50% { background-position: 100% 50%; } }
+@keyframes twistSpin { from { transform: rotate(-200deg) scale(0.3); } to { transform: none; } }
+.twist-chip { display: inline-block; margin: -6px 0 12px; padding: 4px 12px; border-radius: 999px; background: rgba(255, 122, 217, 0.16); border: 1px solid rgba(255, 122, 217, 0.4); font-size: 0.85rem; font-weight: 650; }
+.lock-note { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface); font-size: 0.88rem; color: var(--muted); display: grid; gap: 4px; }
+
+.jackpot-card { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; margin: 0 0 14px; padding: 12px 16px; border-radius: 16px; background: rgba(255, 209, 102, 0.1); border: 1px dashed rgba(255, 209, 102, 0.55); }
+.jackpot-card > span { font-size: 1.8rem; grid-row: span 2; }
+.jackpot-card small { display: block; color: var(--muted); font-size: 0.78rem; }
+.jackpot-card b { font-family: var(--display); font-size: 1.15rem; color: var(--accent-3); }
+.jackpot-card .jp-who { grid-column: 2; font-size: 0.85rem; color: var(--muted); }
+.jackpot-card.hit { background: linear-gradient(120deg, rgba(255, 209, 102, 0.28), rgba(255, 143, 92, 0.18)); border-style: solid; animation: jpGlow 1.6s ease-in-out infinite alternate; }
+@keyframes jpGlow { to { box-shadow: 0 0 30px -4px rgba(255, 209, 102, 0.7); } }
+.sb-row.jackpot { box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.7), 0 0 26px -6px rgba(255, 209, 102, 0.8); }
+.step.jackpot { color: var(--accent-3); font-weight: 750; }
+
+.star-hint { font-size: 0.82rem; color: var(--muted); margin: -4px 0 10px; }
+.star-btn { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: inherit; font-weight: 700; font-size: 0.85rem; cursor: pointer; filter: grayscale(1); transition: transform 0.15s, filter 0.15s, background 0.15s; align-self: center; }
+button.star-btn:hover { transform: scale(1.08); filter: none; }
+.star-btn.has { filter: none; color: var(--text); }
+.star-btn.on { filter: none; background: rgba(255, 209, 102, 0.22); border-color: var(--accent-3); color: var(--accent-3); animation: starPop 0.35s ease-out; }
+.star-btn.self { cursor: default; opacity: 0.85; }
+@keyframes starPop { 50% { transform: scale(1.25); } }
+.sb-row .star-btn { justify-self: end; }
