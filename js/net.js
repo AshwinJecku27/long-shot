@@ -2,7 +2,7 @@
 // server; other players connect to it peer-to-peer over WebRTC using PeerJS
 // (the free public PeerJS broker only brokers the handshake — game traffic is
 // direct between browsers). No backend of our own is required, so the whole
-// game can live on GitHub Pages.
+// game can live on any static host.
 //
 // Reliability features:
 //  • STUN + TURN relays, so players behind strict NATs / mobile carriers can

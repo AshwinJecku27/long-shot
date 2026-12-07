@@ -9,3 +9,18 @@ export const FIREBASE = {
   messagingSenderId: '745736632563',
   appId: '1:745736632563:web:6be831256f313c14471f86',
 };
+
+// Google AdSense. Leave `client` empty to show no ads at all.
+// After AdSense approves the site, paste your publisher ID (ca-pub-…) and
+// the ad-unit slot IDs you create under Ads → By ad unit → Display ads.
+export const ADS = {
+  client: '', // e.g. 'ca-pub-1234567890123456'
+  slots: {
+    home: '', // home screen, below the menu tiles
+    results: '', // Daily / Practice / Blitz / Party results screens
+  },
+};
+
+// Shown on the privacy page so players (and Google) can reach you.
+// Use a dedicated address that doesn't reveal your name.
+export const CONTACT_EMAIL = '';

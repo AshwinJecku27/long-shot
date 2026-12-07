@@ -8,6 +8,7 @@ import { answerView, resultView, progressDots, constellation } from './round.js'
 import { sfx, music } from './audio.js';
 import { confetti } from './fx.js';
 import { cloudEnabled, account, submitDaily, myRank, topScores } from './cloud.js';
+import { adSlot } from './ads.js';
 
 export const DAILY_SECONDS = 25;
 const RELAXED_SECONDS = 45;
@@ -137,6 +138,7 @@ function summaryView(app, { mode, key, prompts, title, rec, fresh }) {
           ? h('button.btn', { onclick: () => app.go('practice') }, 'Practice again')
           : h('button.btn', { onclick: () => app.go('party') }, '🎉 Start a Star Party'))),
     mode === 'daily' && cloudEnabled ? globalCard(app, key, rec) : null,
+    adSlot('results'),
     mode === 'daily' ? h('section.card.center',
       h('div.eyebrow', 'Next Daily Sky in'),
       h('div', { style: { fontFamily: 'var(--display)', fontSize: '2rem', fontWeight: 700, marginTop: '6px' } }, countdown),
