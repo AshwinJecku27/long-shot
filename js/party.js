@@ -120,15 +120,21 @@ class PartyHost {
       const taken = new Set([...this.players.values()].map((x) => x.name.toLowerCase()));
       let n = name, k = 2;
       while (taken.has(n.toLowerCase())) n = `${name.slice(0, 13)} ${k++}`;
-      p = { id: pid, name: n, color, avatar, lvl, score: 0, last: 0, connected: true, host: cid === 'host', powers: { boost: 1, shield: 1 } };
+      // Jumping into a game that's already running: start level with last place
+      // so a late arrival still has a real shot.
+      const late = this.phase !== 'lobby' && cid !== 'host';
+      const others = [...this.players.values()].filter((x) => x.connected).map((x) => x.score);
+      const score = late && others.length ? Math.max(0, Math.min(...others)) : 0;
+      p = { id: pid, name: n, color, avatar, lvl, score, last: 0, connected: true, host: cid === 'host', powers: { boost: 1, shield: 1 }, late };
       this.players.set(pid, p);
       this.secrets.set(secret, pid);
-      if (cid !== 'host') { this.emitLocal({ t: 'joined', name: n }); sfx.join(); }
+      if (cid !== 'host') { this.broadcast({ t: 'joined', name: n, late }); sfx.join(); }
     }
     this.pidOf.set(cid, pid);
     this.connOf.set(pid, cid);
     const mine = this.answers[pid];
-    this.sendCid(cid, { t: 'welcome', id: pid, round: this.round, locked: this.phase === 'round' && mine ? mine.verdict : null });
+    this.sendCid(cid, { t: 'welcome', id: pid, round: this.round, total: this.prompts.length, phase: this.phase, late: !!p.late && !mine && !p.welcomed, score: p.score, locked: this.phase === 'round' && mine ? mine.verdict : null });
+    p.welcomed = true;
     this.push();
   }
 
@@ -266,6 +272,7 @@ class PartyHost {
       code: this.code, name: this.settings.name, host: host?.name || '', avatar: host?.avatar || '', lvl: host?.lvl || 1,
       players: [...this.players.values()].filter((p) => p.connected).length, max: MAX_PLAYERS,
       phase: this.phase, round: this.round + 1, total: this.prompts.length || this.settings.rounds,
+      mode: this.settings.mode, mix: this.settings.mix, twists: this.settings.twists,
     };
   }
 
@@ -595,6 +602,9 @@ class PartyHost {
 // ======================================================================
 // Entry screen
 // ======================================================================
+const NAME_A = ['Cosmic', 'Lunar', 'Solar', 'Nova', 'Astro', 'Orbit', 'Comet', 'Stellar', 'Nebula', 'Rocket', 'Galaxy', 'Quasar', 'Meteor', 'Zero-G', 'Pulsar'];
+const NAME_B = ['Otter', 'Panda', 'Fox', 'Koala', 'Llama', 'Gecko', 'Tiger', 'Moose', 'Penguin', 'Falcon', 'Waffle', 'Noodle', 'Pickle', 'Taco', 'Yeti'];
+const randomName = () => `${NAME_A[Math.floor(Math.random() * NAME_A.length)]} ${NAME_B[Math.floor(Math.random() * NAME_B.length)]}`.slice(0, 16);
 export function partyHome(app, presetCode = '') {
   leaveParty();
   const prof = store.profile;
@@ -621,8 +631,9 @@ export function partyHome(app, presetCode = '') {
   const visHint = h('small.faint.vis-hint', hintFor(visibility));
   const status = h('div.answer-help');
   const remember = () => {
+    // No name yet? Don't block the fun — hand out a space-y one they can change later.
+    if (!name.value.trim()) name.value = randomName();
     const n = name.value.trim();
-    if (!n) { status.className = 'answer-help err'; status.textContent = 'Pick a name first ✦'; name.focus(); return null; }
     store.profile = { ...store.profile, name: n, color };
     save();
     return { name: n, color };
@@ -633,25 +644,59 @@ export function partyHome(app, presetCode = '') {
     status.innerHTML = '';
     if (msg) status.append(h('span.waiting-dots', msg));
   };
-  const fail = (err) => { busy(false); status.className = 'answer-help err'; status.textContent = err.message || String(err); sfx.error(); };
-  const join = async (c) => {
+  const fail = (err) => { busy(false); status.className = 'answer-help err'; status.textContent = err.message || String(err); toast(`⚠️ ${err.message || err}`, 3600); sfx.error(); };
+  let joining = false;
+  const join = async (c, item) => {
+    if (joining) return;
     const me = remember(); if (!me) return;
+    joining = true;
     busy(true, 'Connecting');
-    try { browsing = false; stopBrowsing(); await startJoining(app, me, c); } catch (e) { browsing = true; fail(e); }
+    item?.classList.add('connecting');
+    browsing = false;
+    clearTimeout(timer);
+    try {
+      await startJoining(app, me, c); // reuses the browser's network link
+      stopBrowsing();
+    } catch (e) {
+      joining = false;
+      item?.classList.remove('connecting');
+      fail(e);
+      // That listing is stale (party ended or filled up): drop it and rescan.
+      if (item) { items.get(c)?.remove(); items.delete(c); }
+      browsing = true;
+      scan();
+    }
   };
 
-  const hostBtn = h('button.btn.primary.block', {
-    onclick: async () => {
-      const me = remember(); if (!me) return;
+  const hostNow = async (vis = visibility) => {
+    const me = remember(); if (!me) return;
+    visibility = vis;
       busy(true, visibility === 'public' ? 'Launching your public party' : 'Opening your party');
       try {
         browsing = false;
+        clearTimeout(timer);
         stopBrowsing();
         await app.ensureDict();
         await startHosting(app, { ...me, lobby: { visibility, name: lobbyName.value.trim() || undefined } });
       } catch (e) { browsing = true; fail(e); }
+  };
+  const hostBtn = h('button.btn.primary.block', { onclick: () => hostNow() }, '✦ Host a party');
+  // Quick play: hop into the best open party, or open a public one if there are none.
+  const quickBtn = h('button.btn.primary.block.quick-btn', {
+    onclick: async () => {
+      if (joining) return;
+      const open = [...known.values()].filter((l) => l.players < l.max).sort(rankLobby);
+      if (open.length) { join(open[0].code, items.get(open[0].code)); return; }
+      quickBtn.disabled = true;
+      quickBtn.textContent = 'Looking for parties…';
+      await scan();
+      quickBtn.disabled = false;
+      quickBtn.textContent = '⚡ Quick play';
+      const again = [...known.values()].filter((l) => l.players < l.max).sort(rankLobby);
+      if (again.length) join(again[0].code, items.get(again[0].code));
+      else { toast('🔭 No open parties yet — starting a public one for you!'); hostNow('public'); }
     },
-  }, '✦ Host a party');
+  }, '⚡ Quick play');
   const joinBtn = h('button.btn', {
     onclick: () => {
       const c = cleanCode(code.value);
@@ -666,42 +711,63 @@ export function partyHome(app, presetCode = '') {
   const list = h('div.lobby-list', h('div.lobby-empty', h('span.spin'), 'Scanning the galaxy…'));
   const refreshBtn = h('button.btn.ghost.small', { type: 'button', 'aria-label': 'Refresh open parties', onclick: () => scan(true) }, '↻');
   const countChip = h('span.chip.live-chip', h('i'), 'live');
-  let scanning = false;
+  const known = new Map(); // code -> latest lobby info
+  const items = new Map(); // code -> list button (kept, so refreshes never shuffle buttons under a finger)
+  const firstSeen = new Map();
+  let scanning = null;
   let timer = null;
+  const rankLobby = (x, y) => (x.phase === 'lobby' ? 0 : 1) - (y.phase === 'lobby' ? 0 : 1) || (firstSeen.get(x.code) || 0) - (firstSeen.get(y.code) || 0);
+  const fillItem = (el, l) => {
+    const full = l.players >= l.max;
+    const live = l.phase !== 'lobby';
+    const mode = MODES[l.mode];
+    const pack = (PACKS.find(([k]) => k === l.mix) || [])[1];
+    el.disabled = full;
+    el.classList.toggle('live', live);
+    el.replaceChildren(
+      h('span.lobby-av', l.avatar || '🪐'),
+      h('span.lobby-main',
+        h('b', String(l.name || 'Star Party').slice(0, 32)),
+        h('small', `hosted by ${String(l.host || '?').slice(0, 16)} (Lv ${Number(l.lvl) || 1}) · ${live ? (l.phase === 'final' ? 'wrapping up' : `round ${l.round}/${l.total}`) : 'in lobby'}`),
+        mode || pack ? h('small.lobby-tags', [mode ? `${mode.icon} ${mode.name}` : '', pack || '', l.twists ? '🌀 Twists' : ''].filter(Boolean).join(' · ')) : null),
+      h('span.lobby-count', { class: full ? 'full' : '' }, `${l.players}/${l.max}`),
+      h('span.lobby-go', full ? 'Full' : live ? 'Jump in ▸' : 'Join'));
+  };
+  const show = (l) => {
+    if (!l?.code || !browsing) return;
+    known.set(l.code, l);
+    if (!firstSeen.has(l.code)) firstSeen.set(l.code, Date.now());
+    let el = items.get(l.code);
+    if (!el) { el = h('button.lobby-item', { type: 'button', onclick: () => { code.value = l.code; join(l.code, el); } }); items.set(l.code, el); }
+    fillItem(el, l);
+    if (list.querySelector('.lobby-empty')) list.replaceChildren();
+    const order = [...known.values()].sort(rankLobby).map((x) => items.get(x.code));
+    if (order.some((x, i) => list.children[i] !== x)) list.replaceChildren(...order);
+  };
   async function scan(manual = false) {
-    if (scanning || !browsing) return;
-    scanning = true;
-    refreshBtn.classList.add('spinning');
-    let lobbies = [];
-    try { lobbies = await listLobbies(); } catch { lobbies = null; }
-    scanning = false;
-    refreshBtn.classList.remove('spinning');
-    if (!browsing || !document.body.contains(list)) { browsing = false; return; }
-    if (manual) sfx.click();
-    if (lobbies === null) {
-      list.replaceChildren(h('div.lobby-empty', '📡', h('b', 'Can’t reach the party network'), h('small', 'Check your connection — you can still join with a code.')));
-    } else if (!lobbies.length) {
-      list.replaceChildren(h('div.lobby-empty', h('span.big', '🔭'), h('b', 'No open parties right now'), h('small', 'Host a public party and it shows up here for everyone.')));
-    } else {
-      lobbies.sort((x, y) => (x.phase === 'lobby' ? 0 : 1) - (y.phase === 'lobby' ? 0 : 1) || y.players - x.players);
-      list.replaceChildren(...lobbies.map((l) => {
-        const full = l.players >= l.max;
-        const live = l.phase !== 'lobby';
-        return h('button.lobby-item', {
-          type: 'button', disabled: full, class: live ? 'live' : '',
-          onclick: () => { code.value = l.code; join(l.code); },
-        },
-          h('span.lobby-av', l.avatar || '🪐'),
-          h('span.lobby-main',
-            h('b', String(l.name || 'Star Party').slice(0, 32)),
-            h('small', `hosted by ${String(l.host || '?').slice(0, 16)} (Lv ${Number(l.lvl) || 1}) · ${live ? (l.phase === 'final' ? 'wrapping up' : `round ${l.round}/${l.total}`) : 'in lobby'}`)),
-          h('span.lobby-count', { class: full ? 'full' : '' }, `${l.players}/${l.max}`),
-          h('span.lobby-go', full ? 'Full' : live ? 'Join ▸' : 'Join'));
-      }));
-    }
-    countChip.lastChild.textContent = lobbies?.length ? `${lobbies.length} live` : 'live';
-    clearTimeout(timer);
-    timer = setTimeout(() => scan(), 8000);
+    if (scanning) return scanning;
+    if (!browsing) return;
+    scanning = (async () => {
+      refreshBtn.classList.add('spinning');
+      const seen = new Set();
+      let lobbies = [];
+      try { lobbies = await listLobbies((l) => { seen.add(l.code); show(l); }); } catch { lobbies = null; }
+      refreshBtn.classList.remove('spinning');
+      if (!browsing || !document.body.contains(list)) { browsing = false; return; }
+      if (manual) sfx.click();
+      if (lobbies) for (const l of lobbies) { seen.add(l.code); show(l); }
+      // Parties that didn't answer this time have closed.
+      if (lobbies) for (const c of [...known.keys()]) if (!seen.has(c)) { known.delete(c); items.get(c)?.remove(); items.delete(c); }
+      if (lobbies === null && !known.size) {
+        list.replaceChildren(h('div.lobby-empty', '📡', h('b', 'Can’t reach the party network'), h('small', 'Check your connection — you can still join with a code.')));
+      } else if (!known.size) {
+        list.replaceChildren(h('div.lobby-empty', h('span.big', '🔭'), h('b', 'No open parties right now'), h('small', 'Tap ⚡ Quick play to start one everyone can see.')));
+      }
+      countChip.lastChild.textContent = known.size ? `${known.size} live` : 'live';
+      clearTimeout(timer);
+      timer = setTimeout(() => scan(), 6000);
+    })();
+    try { await scanning; } finally { scanning = null; }
   }
 
   document.body.classList.add('wide');
@@ -713,6 +779,9 @@ export function partyHome(app, presetCode = '') {
       h('p.muted', { style: { maxWidth: '46ch', margin: '10px auto 0' } }, 'Play live with up to 12 friends. Everyone answers the same prompt — rare answers score big, matching someone splits the points, and power-ups can flip the whole race.')),
     h('div.party-cols',
       h('div.party-col',
+        h('section.card.quick-card',
+          h('div', h('h3', '⚡ Jump into a game'), h('small.faint', 'Joins the best open party — or starts a public one if nobody’s around.')),
+          quickBtn),
         h('section.card',
           h('div.row', { style: { gap: '12px', alignItems: 'flex-end' } },
             h('button.avatar-btn', { type: 'button', title: 'Change avatar', 'aria-label': 'Change avatar', onclick: () => openProfile(() => { avatarBtnIco.textContent = myAvatar(); }) }, (avatarBtnIco = h('span', myAvatar()))),
@@ -917,6 +986,10 @@ function runClient(app, conn, me, code) {
     if (msg.t === 'state') { state = msg.s; stateAt = Date.now(); render(); }
     else if (msg.t === 'welcome') {
       myId = msg.id;
+      if (msg.late) {
+        const where = msg.phase === 'round' ? `round ${msg.round + 1}/${msg.total} — answer now!` : msg.phase === 'reveal' ? `round ${msg.round + 1}/${msg.total} — you’re in from the next round` : 'the final results — you’re in for the next game';
+        toast(`🚀 You jumped in at ${where}${msg.score ? ` · starting on ${msg.score} pts` : ''}`, 4200);
+      }
       if (msg.locked && !myResult) {
         // We had locked in before the connection blipped: show that, not the input.
         myLock = { round: msg.round, verdict: msg.locked };
@@ -925,7 +998,7 @@ function runClient(app, conn, me, code) {
     }
     else if (msg.t === 'verdict') { pending.get(msg.req)?.(msg); pending.delete(msg.req); }
     else if (msg.t === 'react') floaty(msg);
-    else if (msg.t === 'joined') toast(`✦ ${msg.name} joined`);
+    else if (msg.t === 'joined') { if (myId) toast(msg.late ? `🚀 ${msg.name} jumped in mid-game` : `✦ ${msg.name} joined`); }
     else if (msg.t === 'left') toast(`${msg.name} left`);
     else if (msg.t === 'away') toast(`📡 ${msg.name} lost connection — holding their seat`);
     else if (msg.t === 'back') toast(`✦ ${msg.name} is back`);

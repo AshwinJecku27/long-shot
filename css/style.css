@@ -1184,3 +1184,20 @@ button.star-btn:hover { transform: scale(1.08); filter: none; }
 
 .ad-box.ad-empty { display: none; }
 .ad-frame { background: transparent; color-scheme: dark; }
+
+/* ---- v8: seamless joining ---- */
+.quick-card { display: grid; gap: 12px; background: linear-gradient(135deg, rgba(139,108,255,.18), rgba(255,122,217,.10)); border-color: rgba(139,108,255,.35); }
+.quick-card h3 { margin: 0 0 2px; }
+.quick-btn { font-size: 1.05rem; }
+.lobby-tags { display: block; color: var(--faint); font-size: .72rem; margin-top: 2px; }
+.lobby-item.connecting { opacity: .75; pointer-events: none; }
+.lobby-item.connecting .lobby-go { animation: lobbyPulse .8s ease-in-out infinite alternate; }
+@keyframes lobbyPulse { from { opacity: .4; } to { opacity: 1; } }
+@media (max-width: 820px) {
+  /* Phones: Quick play, then the live party list, then the rest. */
+  .party-cols { display: flex; flex-direction: column; gap: 0; }
+  .party-col { display: contents; }
+  .party-cols .card { order: 3; width: 100%; }
+  .party-cols .quick-card { order: 1; }
+  .party-cols .lobby-panel { order: 2; }
+}

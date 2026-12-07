@@ -203,6 +203,7 @@ async function peerJoin(code, { onMessage, onStatus }) {
   let beat = null;
 
   const getPeer = async () => {
+    if (!peer) { peer = takeBrowser(); peer?.on('error', () => { /* handled per attempt */ }); }
     if (peer && !peer.destroyed && !peer.disconnected) return peer;
     if (peer && !peer.destroyed && await reviveBroker(peer)) return peer;
     peer?.destroy();
@@ -218,7 +219,9 @@ async function peerJoin(code, { onMessage, onStatus }) {
       await withTimeout(new Promise((resolve, reject) => {
         c.once('open', resolve);
         c.once('error', reject);
-        const onErr = (e) => { if (e.type === 'peer-unavailable' || e.type === 'webrtc' || e.type === 'negotiation-failed') reject(e); };
+        // Only errors about *this* party count (the lobby browser may share this peer).
+        const mine = (e) => !e.message || String(e.message).includes(PREFIX + code);
+        const onErr = (e) => { if ((e.type === 'peer-unavailable' || e.type === 'webrtc' || e.type === 'negotiation-failed') && mine(e)) reject(e); };
         p.on('error', onErr);
         c.once('open', () => p.off('error', onErr));
       }), CONNECT_TIMEOUT, 'Could not reach that party. It may be behind a strict network — try again.');
@@ -275,7 +278,9 @@ async function peerJoin(code, { onMessage, onStatus }) {
     try { wire(await attempt()); lastErr = null; break; } catch (e) {
       lastErr = e;
       if (e?.type === 'browser-incompatible') break;
-      await sleep(900 * (i + 1));
+      // No such party: one quick re-check (the host may be re-registering), then say so.
+      if (e?.type === 'peer-unavailable' && i >= 1) break;
+      await sleep(e?.type === 'peer-unavailable' ? 700 : 900 * (i + 1));
     }
   }
   if (lastErr) { peer?.destroy(); throw fail(lastErr); }
@@ -422,13 +427,16 @@ export async function publishLobby(getInfo) {
 }
 
 let browser = null; // one broker connection reused while the lobby list is open
-/** Guest side: list public lobbies. Resolves within ~4s with whatever answered. */
-export async function listLobbies() {
+/**
+ * Guest side: list public lobbies. Resolves within ~4s with whatever answered;
+ * `onFound(info)` fires the moment each lobby answers so the list fills in live.
+ */
+export async function listLobbies(onFound = () => {}) {
   if (transportKind() === 'local') {
     const ch = new BroadcastChannel(DIR_CHANNEL);
     const q = Math.random().toString(36).slice(2);
     const found = [];
-    ch.onmessage = ({ data }) => { if (data?.a === q && data.info) found.push(data.info); };
+    ch.onmessage = ({ data }) => { if (data?.a === q && data.info) { found.push(data.info); onFound(data.info); } };
     ch.postMessage({ q });
     await sleep(350);
     ch.close();
@@ -450,7 +458,7 @@ export async function listLobbies() {
     pending.set(slot, done);
     const t = setTimeout(done, 4500);
     conn = peer.connect(DIR_PREFIX + slot, { reliable: true, serialization: 'json' });
-    conn.on('data', (d) => { if (d?.t === 'lobbyinfo' && d.info) found.push(d.info); done(); });
+    conn.on('data', (d) => { if (d?.t === 'lobbyinfo' && d.info) { found.push(d.info); onFound(d.info); } done(); });
     conn.on('error', done);
     conn.on('close', done);
   })));
@@ -458,6 +466,12 @@ export async function listLobbies() {
   return found;
 }
 export function stopBrowsing() { browser?.destroy(); browser = null; }
+/** Hand the lobby browser's live broker connection to a join, saving a round trip. */
+function takeBrowser() {
+  const b = browser;
+  browser = null;
+  return b && !b.destroyed && !b.disconnected ? b : (b?.destroy(), null);
+}
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 export const makeCode = () => Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
