@@ -19,6 +19,12 @@ export const ADS = {
     home: '', // home screen, below the menu tiles
     results: '', // Daily / Practice / Blitz / Party results screens
   },
+  // Adsterra: paste the whole "Banner" code Adsterra gives you between the
+  // backticks (both <script> tags). Leave empty for no Adsterra ads.
+  adsterra: {
+    home: ``,
+    results: ``,
+  },
 };
 
 // Shown on the privacy page so players (and Google) can reach you.
