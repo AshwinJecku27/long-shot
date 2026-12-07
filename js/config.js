@@ -22,16 +22,8 @@ export const ADS = {
   // Adsterra: paste the whole "Banner" code Adsterra gives you between the
   // backticks (both <script> tags). Leave empty for no Adsterra ads.
   adsterra: {
-    home: `<script>
-  atOptions = {
-    'key' : 'ec902afcdb23ca1c2a36503aad0c5376',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script data-cfasync="false" src="https://bicea.org/22/ec902afcdb23ca1c2a36503aad0c5376"></script>`,
+    home: `<script async fetchpriority="high" data-cfasync="false" src="https://bicea.org/21/5a5fbd7e89b3c9b7cc78557f45b77382"></script>
+<div id="container-5a5fbd7e89b3c9b7cc78557f45b77382"></div>`,
     results: `<script>
   atOptions = {
     'key' : 'ec902afcdb23ca1c2a36503aad0c5376',
