@@ -41,6 +41,30 @@ service cloud.firestore {
         && request.resource.data.a is string && request.resource.data.a.size() <= 16;
     }
 
+    // Public Star Party directory. Players don't need an account to host or
+    // browse, so cards are open to everyone but tightly shaped; a card that
+    // isn't refreshed within a minute is ignored by the game.
+    match /lobbies/{code} {
+      allow read: if true;
+      allow create, update: if code.matches('^[A-Z]{4}$')
+        && request.resource.data.keys().hasOnly(['code', 'name', 'host', 'avatar', 'lvl', 'players', 'max', 'phase', 'round', 'total', 'mode', 'mix', 'twists', 't'])
+        && request.resource.data.code == code
+        && request.resource.data.t == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.host is string && request.resource.data.host.size() <= 20
+        && request.resource.data.avatar is string && request.resource.data.avatar.size() <= 16
+        && request.resource.data.lvl is int && request.resource.data.lvl >= 1 && request.resource.data.lvl <= 999
+        && request.resource.data.players is int && request.resource.data.players >= 0 && request.resource.data.players <= 12
+        && request.resource.data.max is int && request.resource.data.max <= 12
+        && request.resource.data.phase in ['lobby', 'round', 'reveal', 'final']
+        && request.resource.data.round is int && request.resource.data.round >= 0 && request.resource.data.round <= 30
+        && request.resource.data.total is int && request.resource.data.total >= 0 && request.resource.data.total <= 30
+        && request.resource.data.get('mode', '') is string && request.resource.data.get('mode', '').size() <= 12
+        && request.resource.data.get('mix', '') is string && request.resource.data.get('mix', '').size() <= 12
+        && request.resource.data.get('twists', false) is bool;
+      allow delete: if true;
+    }
+
     // One Daily Sky score per player per day; no resubmits.
     match /daily/{day}/scores/{uid} {
       allow read: if true;

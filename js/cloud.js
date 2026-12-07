@@ -85,6 +85,13 @@ async function firebaseBackend() {
         : F.query(F.collection(db, 'profiles'), F.orderBy(kind, 'desc'), F.limit(n));
       return (await F.getDocs(q)).docs.map((x) => ({ uid: x.id, ...x.data() }));
     },
+    // Public party directory: one small card per open party, refreshed by the host.
+    lobbyPut: (code, info) => F.setDoc(d('lobbies', code), { ...info, code, t: F.serverTimestamp() }),
+    lobbyDel: (code) => F.deleteDoc(d('lobbies', code)),
+    async lobbyList(maxAgeMs) {
+      const q = F.query(F.collection(db, 'lobbies'), F.where('t', '>', F.Timestamp.fromMillis(Date.now() - maxAgeMs)), F.limit(40));
+      return (await F.getDocs(q)).docs.map((x) => { const v = x.data(); delete v.t; return v; });
+    },
     async rank(kind, day, score) {
       const col = kind === 'daily' ? F.collection(db, 'daily', day, 'scores') : F.collection(db, 'profiles');
       const field = kind === 'daily' ? 's' : kind;
@@ -127,6 +134,9 @@ function mockBackend() {
     async save(uid, rec) { put((x) => { x.users[uid] = rec; }); },
     async setProfile(uid, p) { put((x) => { x.profiles[uid] = p; }); },
     async getProfile(uid) { const p = db().profiles?.[uid]; return p ? { uid, ...p } : null; },
+    async lobbyPut(code, info) { put((x) => { x.lobbies ||= {}; x.lobbies[code] = { ...info, code, t: Date.now() }; }); },
+    async lobbyDel(code) { put((x) => { if (x.lobbies) delete x.lobbies[code]; }); },
+    async lobbyList(maxAgeMs) { await wait(); return Object.values(db().lobbies || {}).filter((l) => l.t > Date.now() - maxAgeMs).map(({ t, ...v }) => v); },
     async submitDaily(day, uid, e) { put((x) => { x.daily[day] ||= {}; x.daily[day][uid] ||= e; }); },
     async top(kind, day, n) {
       const rows = kind === 'daily' ? Object.entries(db().daily?.[day] || {}) : Object.entries(db().profiles || {});
@@ -296,3 +306,14 @@ export async function flushSave() { if (saveTimer && account.username) await pus
 export async function topScores(kind, day, n = 50) { await backend(); await flushSave(); return be.top(kind, day, n); }
 export async function myRank(kind, day, score) { await backend(); return be.rank(kind, day, score); }
 export async function publicProfile(uid) { await backend(); return be.getProfile(uid); }
+
+// ------------------------------------------------------- party directory
+// Public parties are listed in Firestore so friends see them instantly, on any
+// network. Anyone may read the list; the host keeps its own card fresh.
+export const LOBBY_MAX_AGE = 60000; // a card not refreshed for this long is gone
+export const lobbyDirectory = {
+  get enabled() { return cloudEnabled; },
+  async put(code, info) { await backend(); return be.lobbyPut(code, info); },
+  async del(code) { await backend(); return be.lobbyDel(code); },
+  async list() { await backend(); return be.lobbyList(LOBBY_MAX_AGE); },
+};

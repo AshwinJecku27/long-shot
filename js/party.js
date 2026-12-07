@@ -581,7 +581,7 @@ class PartyHost {
     };
   }
 
-  push() { const s = this.snapshot(); this.broadcast({ t: 'state', s }); }
+  push() { const s = this.snapshot(); this.broadcast({ t: 'state', s }); this.lobby?.refresh?.(); }
   broadcast(msg) { this.t.broadcast(msg); this.emitLocal(msg); }
   send(pid, msg) { const cid = this.connOf.get(pid); if (cid) this.sendCid(cid, msg); }
   sendCid(cid, msg) { if (cid === 'host') this.emitLocal(msg); else this.t.send(cid, msg); }
